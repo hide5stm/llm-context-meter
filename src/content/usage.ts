@@ -31,11 +31,7 @@ function isVisible(message: ConversationMessage): boolean {
   return VISIBLE_ROLES.has(message.role);
 }
 
-function addBreakdown(
-  map: Map<string, number>,
-  key: string,
-  tokens: number,
-): void {
+function addBreakdown(map: Map<string, number>, key: string, tokens: number): void {
   if (tokens <= 0) return;
   map.set(key, (map.get(key) ?? 0) + tokens);
 }

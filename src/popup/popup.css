@@ -26,7 +26,11 @@
 }
 
 [hidden] {
-  display: none !important;
+  display: none;
+}
+
+.field.inline[hidden] {
+  display: none;
 }
 
 body {
@@ -35,8 +39,8 @@ body {
   padding: 14px;
   background: var(--bg);
   color: var(--fg);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP",
-    sans-serif;
+  font-family:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -102,10 +106,53 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
+.provider-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--note-bg);
+}
+
+.provider-tab {
+  flex: 1;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.provider-tab[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.provider-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.provider-panel[hidden] {
+  display: none;
+}
+
 .group {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+.provider-panel > .group:first-child {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
 }
 
 h2 {
@@ -197,6 +244,12 @@ input[type="number"]:disabled {
   justify-content: space-between;
   gap: 8px;
   margin-top: 16px;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 button {

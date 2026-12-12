@@ -1,4 +1,5 @@
 export type Role = 'system' | 'user' | 'assistant' | 'tool' | 'unknown';
+export type ProviderId = 'chatgpt' | 'claude';
 
 export interface ConversationMessage {
   id: string;
@@ -32,6 +33,8 @@ export interface ProbeInfo {
 }
 
 export interface MeterState {
+  provider: ProviderId;
+  providerLabel: string;
   /** Primary percentage (hard limit when known, otherwise the soft limit). */
   percent: number;
   used: number;

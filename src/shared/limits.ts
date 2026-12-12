@@ -47,15 +47,13 @@ export interface ModelLimit {
 
 export const MODEL_LIMITS: ModelLimit[] = [
   {
-    pattern: /astra|gpt[-\s]?6(?:[.\-]\d+)?[-\s]?pro\b/i,
+    pattern: /astra|gpt[-\s]?6(?:[.-]\d+)?[-\s]?pro\b/i,
     limit: 1_050_000,
     label: 'Astra / GPT-6 Pro',
   },
 ];
 
-export function resolveModelLimit(
-  haystack: string,
-): { limit: number; label: string } | null {
+export function resolveModelLimit(haystack: string): { limit: number; label: string } | null {
   if (!haystack) return null;
   const rule = MODEL_LIMITS.find((candidate) => candidate.pattern.test(haystack));
   return rule ? { limit: rule.limit, label: rule.label } : null;
@@ -143,9 +141,7 @@ export function resolveModelContext(
   domSlug: string,
   domLabel: string,
 ): ResolvedModel {
-  const apiSpecific = /(astra|thinking|high|medium|extra high|pro|sol|luna|terra)/i.test(
-    apiSlug,
-  );
+  const apiSpecific = /(astra|thinking|high|medium|extra high|pro|sol|luna|terra)/i.test(apiSlug);
   const apiAll = `${apiHints} ${apiSlug}`.trim();
   const domAll = `${domSlug} ${domLabel}`.trim();
   const hints = apiSpecific ? apiAll : `${apiAll} ${domAll}`.trim();

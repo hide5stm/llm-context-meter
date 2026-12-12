@@ -151,7 +151,11 @@ const source = shadow.querySelector('.v-source').textContent;
 assert.match(source, /API/, `source should be API, got "${source}"`);
 
 const softTokens = shadow.querySelector('.v-soft-tokens').textContent;
-assert.match(softTokens, /256,000/, `Plus reasoning soft limit should be applied, got "${softTokens}"`);
+assert.match(
+  softTokens,
+  /256,000/,
+  `Plus reasoning soft limit should be applied, got "${softTokens}"`,
+);
 
 const hardTokens = shadow.querySelector('.v-hard-tokens').textContent;
 assert.match(hardTokens, /872,000/, `catalog hard limit should be applied, got "${hardTokens}"`);
