@@ -1,7 +1,8 @@
 import { chatGptAdapter } from './chatgpt/adapter';
+import { claudeAdapter } from './claude/adapter';
 import type { ProviderAdapter } from './types';
 
-const ADAPTERS: ProviderAdapter[] = [chatGptAdapter];
+const ADAPTERS: ProviderAdapter[] = [chatGptAdapter, claudeAdapter];
 
 export function getAdapter(hostname: string): ProviderAdapter | null {
   return (

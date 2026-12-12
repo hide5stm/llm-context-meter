@@ -351,6 +351,7 @@ export class Meter {
   private readonly detectedBadge: HTMLElement;
   private readonly recordedBadge: HTMLElement;
 
+  private readonly providerValue: HTMLElement;
   private readonly modelValue: HTMLElement;
   private readonly modelIdValue: HTMLElement;
   private readonly sourceValue: HTMLElement;
@@ -453,6 +454,7 @@ export class Meter {
         </div>
 
         <dl class="meta">
+          <div><dt>サービス</dt><dd class="v-provider">—</dd></div>
           <div><dt>モデル</dt><dd class="v-model">—</dd></div>
           <div><dt>モデルID</dt><dd class="v-model-id">—</dd></div>
           <div><dt>取得元</dt><dd class="v-source">—</dd></div>
@@ -507,6 +509,7 @@ export class Meter {
     this.detectedBadge = meter.querySelector('.v-detected') as HTMLElement;
     this.recordedBadge = meter.querySelector('.v-recorded') as HTMLElement;
 
+    this.providerValue = meter.querySelector('.v-provider') as HTMLElement;
     this.modelValue = meter.querySelector('.v-model') as HTMLElement;
     this.modelIdValue = meter.querySelector('.v-model-id') as HTMLElement;
     this.sourceValue = meter.querySelector('.v-source') as HTMLElement;
@@ -660,7 +663,9 @@ export class Meter {
           ? 'カタログ'
           : state.hardLimitSource === 'custom'
             ? 'カスタム'
-            : '推定';
+            : state.provider === 'claude'
+              ? 'モデル窓'
+              : '推定';
       this.hardSource.title = state.hardLimitLabel;
       this.hardTokens.textContent = `${formatNumber(state.used)} / ${formatNumber(
         state.hardLimit,
@@ -684,6 +689,7 @@ export class Meter {
     this.recordedBadge.hidden = !state.hardLimitReached;
     this.recordMainButton.hidden = !state.compactionActive;
 
+    this.providerValue.textContent = state.providerLabel || '—';
     this.modelValue.textContent = state.model || '不明';
     this.modelIdValue.textContent = state.modelSlug || '—';
     this.sourceValue.textContent =

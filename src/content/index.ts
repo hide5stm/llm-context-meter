@@ -1,6 +1,7 @@
 import type { Plan } from '../shared/limits';
 import { type HardLimitSample, loadHardLimitSamples } from '../shared/samples';
 import {
+  ACTIVE_PROVIDER_KEY,
   DEFAULT_SETTINGS,
   DETECTED_PLAN_KEY,
   loadSettings,
@@ -279,7 +280,7 @@ async function refresh(force = false): Promise<void> {
 
 async function detectPlan(): Promise<void> {
   const adapter = requireProvider();
-  if (!adapter.detectPlan || !settings.autoPlan) return;
+  if (!adapter.detectPlan || !settings.providers.chatgpt.autoPlan) return;
   try {
     const plan = await adapter.detectPlan();
     if (!plan) return;
@@ -308,7 +309,8 @@ function handlePositionSave(position: Position): void {
 
 function installSettingsWatcher(): void {
   watchSettings((next) => {
-    const autoPlanTurnedOn = next.autoPlan && !settings.autoPlan;
+    const autoPlanTurnedOn =
+      next.providers.chatgpt.autoPlan && !settings.providers.chatgpt.autoPlan;
     settings = next;
     meter.applySettings(settings);
     meter.setVisible(settings.enabled && requireProvider().isChatSurface());
@@ -391,6 +393,10 @@ async function main(): Promise<void> {
 
   meter.setVisible(settings.enabled && provider.isChatSurface());
   meter.setLoading();
+
+  void chrome.storage.local.set({ [ACTIVE_PROVIDER_KEY]: provider.id }).catch(() => {
+    // The popup hint is optional.
+  });
 
   installSettingsWatcher();
   installUrlWatcher();

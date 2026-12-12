@@ -5,6 +5,7 @@ import {
   resolveModelContext,
   resolveNativeLimit,
 } from '../../../shared/limits';
+import type { ChatGptSettings } from '../../../shared/settings';
 import type { HardLimitSource, ProbeInfo } from '../../../shared/types';
 import type {
   ProviderAdapter,
@@ -38,7 +39,7 @@ function toProviderModel(model: ModelInfo): ProviderModelInfo {
 function resolveHardLimit(
   modelHints: string,
   probe: ProbeInfo | null,
-  settings: ResolveLimitsArgs['settings'],
+  settings: ChatGptSettings,
 ): { value: number | null; source: HardLimitSource; label: string } {
   if (settings.hardLimitMode === 'custom') {
     const value = settings.hardLimitOverride;
@@ -61,17 +62,20 @@ function resolveChatGptLimits({
   probe,
   detectedPlan,
 }: ResolveLimitsArgs): ProviderLimitResult {
+  const providerSettings = settings.providers.chatgpt;
   const mode: LimitMode =
-    settings.limitMode === 'auto'
+    providerSettings.limitMode === 'auto'
       ? model.reasoning
         ? 'reasoning'
         : 'instant'
-      : settings.limitMode;
+      : providerSettings.limitMode;
 
-  const autoPlan = settings.autoPlan && detectedPlan !== null;
-  const effectivePlan = autoPlan && detectedPlan ? detectedPlan : settings.plan;
+  const autoPlan = providerSettings.autoPlan && detectedPlan !== null;
+  const effectivePlan = autoPlan && detectedPlan ? detectedPlan : providerSettings.plan;
   const customLimit =
-    settings.limitOverride && settings.limitOverride > 0 ? settings.limitOverride : null;
+    providerSettings.limitOverride && providerSettings.limitOverride > 0
+      ? providerSettings.limitOverride
+      : null;
   const soft = customLimit ?? resolveLimit(effectivePlan, mode);
 
   const softLabel = customLimit
@@ -80,7 +84,7 @@ function resolveChatGptLimits({
         mode === 'reasoning' ? 'Reasoning' : 'Instant'
       }`;
 
-  const hard = resolveHardLimit(model.hints, probe, settings);
+  const hard = resolveHardLimit(model.hints, probe, providerSettings);
 
   return {
     soft,

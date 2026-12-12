@@ -9,6 +9,7 @@ import {
   parseConversation,
   scanLimitHints,
 } from '../src/content/providers/chatgpt/api';
+import { parseClaudeConversation } from '../src/content/providers/claude/api';
 import { computeUsage } from '../src/content/usage';
 import {
   formatModelLabel,
@@ -18,6 +19,8 @@ import {
   resolveModelLimit,
   resolveNativeLimit,
 } from '../src/shared/limits';
+import { formatClaudeModelLabel, resolveClaudeWindow } from '../src/shared/providers/claude/limits';
+import { normalizeSettings } from '../src/shared/settings';
 import type { ConversationMessage } from '../src/shared/types';
 
 function sum(messages: ConversationMessage[]): number {
@@ -349,6 +352,110 @@ function testLimits(): void {
   assert.equal(resolveLimit('free', 'reasoning'), 27_000);
 }
 
+function testClaudeWindows(): void {
+  assert.equal(resolveClaudeWindow('claude-opus-5-5').window, 1_000_000);
+  assert.equal(resolveClaudeWindow('claude-opus-5-5').known, true);
+  assert.equal(resolveClaudeWindow('claude-sonnet-5').window, 1_000_000);
+  assert.equal(resolveClaudeWindow('claude-haiku-5-5').window, 1_000_000);
+  assert.equal(resolveClaudeWindow('claude-fable-5-2').window, 1_000_000);
+  assert.equal(resolveClaudeWindow('claude-fable-5').window, 500_000);
+  assert.equal(resolveClaudeWindow('claude-opus-4-6').window, 500_000);
+  assert.equal(resolveClaudeWindow('claude-sonnet-4-6').window, 500_000);
+  assert.equal(resolveClaudeWindow('claude-opus-4-5').window, 200_000);
+  assert.equal(resolveClaudeWindow('claude-opus-4-5').known, true);
+  assert.equal(resolveClaudeWindow('mystery-model').known, false);
+  assert.equal(formatClaudeModelLabel('claude-sonnet-5-5'), 'Claude Sonnet 5.5');
+}
+
+function testClaudeParser(): void {
+  const payload = {
+    model: 'claude-sonnet-5-5',
+    current_leaf_message_uuid: 'a2',
+    chat_messages: [
+      { uuid: 'u1', parent_message_uuid: null, sender: 'human', text: 'Hello' },
+      {
+        uuid: 'a1',
+        parent_message_uuid: 'u1',
+        sender: 'assistant',
+        content: [
+          { type: 'text', text: 'Hi' },
+          { type: 'thinking', thinking: 'hidden reasoning' },
+          { type: 'tool_use', input: { query: 'test' } },
+          { type: 'tool_result', content: [{ type: 'text', text: 'tool result' }] },
+        ],
+      },
+      {
+        uuid: 'a2',
+        parent_message_uuid: 'a1',
+        sender: 'assistant',
+        content: [{ type: 'text', text: 'Done' }],
+      },
+      { uuid: 'a3', parent_message_uuid: 'u1', sender: 'assistant', text: 'abandoned' },
+    ],
+  };
+
+  const parsed = parseClaudeConversation(payload);
+  assert.deepEqual(
+    parsed.messages.map((message) => message.role),
+    ['user', 'assistant', 'assistant'],
+  );
+  assert.ok(parsed.messages[1]?.text.includes('Hi'));
+  assert.ok(parsed.messages[1]?.text.includes('tool result'));
+  assert.ok(parsed.messages[1]?.text.includes('query'));
+  assert.ok(!parsed.messages.some((message) => message.text.includes('hidden reasoning')));
+  assert.ok(!parsed.messages.some((message) => message.text.includes('abandoned')));
+  assert.equal(parsed.modelSlug, 'claude-sonnet-5-5');
+  assert.equal(parsed.compactionDetected, false);
+
+  const compacted = {
+    model: 'claude-sonnet-5-5',
+    chat_messages: [
+      {
+        uuid: 'a1',
+        sender: 'assistant',
+        content: [{ type: 'text', text: 'x' }],
+        compaction_summary: { text: 'summary' },
+      },
+    ],
+  };
+  assert.equal(parseClaudeConversation(compacted).compactionDetected, true);
+}
+
+function testSettingsMigration(): void {
+  const migrated = normalizeSettings({
+    version: 1,
+    plan: 'plus',
+    autoPlan: true,
+    limitMode: 'auto',
+    limitOverride: null,
+    hardLimitMode: 'auto',
+    hardLimitOverride: null,
+    warnThreshold: 70,
+    dangerThreshold: 95,
+    overheadTokens: 2500,
+    position: null,
+  });
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.providers.chatgpt.plan, 'plus');
+  assert.equal(migrated.providers.claude.softReservePercent, 95);
+
+  const custom = normalizeSettings({
+    version: 2,
+    providers: {
+      chatgpt: { plan: 'pro' },
+      claude: { softReservePercent: 90, hardLimitMode: 'custom', hardLimitOverride: 900000 },
+    },
+    warnThreshold: 70,
+    dangerThreshold: 95,
+    overheadTokens: 2500,
+    position: null,
+  });
+  assert.equal(custom.providers.chatgpt.plan, 'pro');
+  assert.equal(custom.providers.claude.softReservePercent, 90);
+  assert.equal(custom.providers.claude.hardLimitMode, 'custom');
+  assert.equal(custom.providers.claude.hardLimitOverride, 900000);
+}
+
 testParse();
 testExtractContent();
 testModelDetection();
@@ -356,4 +463,7 @@ testLimitHints();
 testUsage();
 testPlanDetection();
 testLimits();
+testClaudeWindows();
+testClaudeParser();
+testSettingsMigration();
 console.log('All tests passed.');

@@ -3,16 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Context Meter</title>
+    <title>LLM Context Meter</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header class="head">
       <div>
-        <h1>Context Meter</h1>
-        <p class="sub">ChatGPT のコンテキスト使用量（推定）</p>
+        <h1>LLM Context Meter</h1>
+        <p class="sub">ChatGPT / Claude のコンテキスト使用量（推定）</p>
       </div>
-      <span class="badge" id="version">v0.1.0</span>
+      <span class="badge" id="version">v0.3.0</span>
     </header>
 
     <main>
@@ -21,84 +21,170 @@
         <input id="enabled" type="checkbox" />
       </label>
 
-      <section class="group">
-        <h2>圧縮開始（ソフト上限）</h2>
+      <div class="provider-tabs" role="tablist" aria-label="サービス">
+        <button
+          type="button"
+          class="provider-tab"
+          data-provider="chatgpt"
+          role="tab"
+          aria-selected="true"
+        >
+          ChatGPT
+        </button>
+        <button
+          type="button"
+          class="provider-tab"
+          data-provider="claude"
+          role="tab"
+          aria-selected="false"
+        >
+          Claude
+        </button>
+      </div>
 
-        <label class="field">
-          <span class="field-label">契約プラン</span>
-          <select id="plan"></select>
-        </label>
+      <section id="panel-chatgpt" class="provider-panel" role="tabpanel">
+        <section class="group">
+          <h2>圧縮開始（ソフト上限）</h2>
 
-        <label class="row switch-row compact">
-          <span>プランを自動検出</span>
-          <input id="auto-plan" type="checkbox" />
-        </label>
-        <p class="hint">
-          ログイン中のプランを ChatGPT から取得します。取得できない場合は上で選んだプランを使います。
-        </p>
+          <label class="field">
+            <span class="field-label">契約プラン</span>
+            <select id="plan"></select>
+          </label>
 
-        <label class="field">
-          <span class="field-label">上限モード</span>
-          <select id="limit-mode">
-            <option value="auto">自動（モデル名から判定）</option>
-            <option value="instant">Instant</option>
-            <option value="reasoning">Reasoning / Thinking</option>
-          </select>
-        </label>
+          <label class="row switch-row compact">
+            <span>プランを自動検出</span>
+            <input id="auto-plan" type="checkbox" />
+          </label>
+          <p class="hint">
+            ログイン中のプランを ChatGPT から取得します。取得できない場合は上で選んだプランを使います。
+          </p>
 
-        <label class="row switch-row compact">
-          <span>圧縮開始を手動で指定</span>
-          <input id="override-enabled" type="checkbox" />
-        </label>
-        <div class="field inline">
-          <input id="override-value" type="number" min="1" step="1000" inputmode="numeric" />
-          <span class="unit">tokens</span>
-        </div>
+          <label class="field">
+            <span class="field-label">上限モード</span>
+            <select id="limit-mode">
+              <option value="auto">自動（モデル名から判定）</option>
+              <option value="instant">Instant</option>
+              <option value="reasoning">Reasoning / Thinking</option>
+            </select>
+          </label>
 
-        <p class="effective" id="effective">—</p>
-        <p class="hint">
-          ここで指定するのは「圧縮が始まる目安」です。強制終了側の上限は下のハードリミットで設定します。
-        </p>
+          <label class="row switch-row compact">
+            <span>圧縮開始を手動で指定</span>
+            <input id="override-enabled" type="checkbox" />
+          </label>
+          <div class="field inline" id="override-value-row">
+            <input id="override-value" type="number" min="1" step="1000" inputmode="numeric" />
+            <span class="unit">tokens</span>
+          </div>
+
+          <p class="effective" id="effective">—</p>
+          <p class="hint">
+            ここで指定するのは「圧縮が始まる目安」です。強制終了側の上限は下のハードリミットで設定します。
+          </p>
+        </section>
+
+        <section class="group">
+          <h2>ハードリミット（強制終了）</h2>
+
+          <label class="field">
+            <span class="field-label">取得方法</span>
+            <select id="hard-limit-mode">
+              <option value="auto">自動（カタログ検出 → モデル推定）</option>
+              <option value="model">モデルネイティブ上限</option>
+              <option value="custom">カスタム</option>
+            </select>
+          </label>
+
+          <div class="field inline" id="hard-limit-value-row">
+            <input
+              id="hard-limit-value"
+              type="number"
+              min="1"
+              step="1000"
+              inputmode="numeric"
+              placeholder="例: 872000"
+            />
+            <span class="unit">tokens</span>
+          </div>
+          <p class="hint">
+            公式な保存スレッド上限は非公開です。モデルカタログで `max_context_window`
+            が見つかればその値、なければモデル本来の上限を推定値として使います。Astra / GPT-6
+            Pro は 1,050,000 を推定値にします。
+          </p>
+          <p class="effective" id="hard-effective">—</p>
+        </section>
       </section>
 
-      <section class="group">
-        <h2>ハードリミット（強制終了）</h2>
+      <section id="panel-claude" class="provider-panel" role="tabpanel" hidden>
+        <section class="group">
+          <h2>Claude の上限</h2>
 
-        <label class="field">
-          <span class="field-label">取得方法</span>
-          <select id="hard-limit-mode">
-            <option value="auto">自動（カタログ検出 → モデル推定）</option>
-            <option value="model">モデルネイティブ上限</option>
-            <option value="custom">カスタム</option>
-          </select>
-        </label>
+          <label class="field">
+            <span class="field-label">圧縮開始（モデル窓に対する %）</span>
+            <input
+              id="claude-soft-reserve"
+              type="number"
+              min="50"
+              max="100"
+              step="1"
+              inputmode="numeric"
+            />
+          </label>
+          <p class="hint">
+            Claude のコンテキスト窓はモデルごとに 1M / 500K / 200K です。既定では窓の
+            95% を「圧縮開始」の推定値として表示します。
+          </p>
 
-        <div class="field inline" id="hard-limit-value-row">
-          <input
-            id="hard-limit-value"
-            type="number"
-            min="1"
-            step="1000"
-            inputmode="numeric"
-            placeholder="例: 872000"
-          />
-          <span class="unit">tokens</span>
-        </div>
-        <p class="hint">
-          公式な保存スレッド上限は非公開です。モデルカタログで `max_context_window`
-          が見つかればその値、なければモデル本来の上限を推定値として使います。Astra / GPT-6
-          Pro は 1,050,000 を推定値にします。
-        </p>
-        <p class="effective" id="hard-effective">—</p>
+          <label class="field">
+            <span class="field-label">ハードリミット</span>
+            <select id="claude-hard-limit-mode">
+              <option value="model">モデル窓（自動）</option>
+              <option value="custom">カスタム</option>
+            </select>
+          </label>
 
+          <div class="field inline" id="claude-hard-limit-value-row">
+            <input
+              id="claude-hard-limit-value"
+              type="number"
+              min="1"
+              step="1000"
+              inputmode="numeric"
+              placeholder="例: 872000"
+            />
+            <span class="unit">tokens</span>
+          </div>
+
+          <label class="field">
+            <span class="field-label">モデル窓の上書き（空欄で自動）</span>
+            <input
+              id="claude-model-window"
+              type="number"
+              min="1"
+              step="1000"
+              inputmode="numeric"
+              placeholder="例: 1000000"
+            />
+          </label>
+
+          <p class="effective" id="claude-effective">—</p>
+          <p class="hint">
+            自動コンテキスト管理（圧縮）は、有効なプランで code execution
+            が有効な場合に働きます。無効な場合はモデル窓で停止します。
+          </p>
+        </section>
+      </section>
+
+      <section class="group" id="samples-section">
+        <h2 id="samples-title">実測サンプル</h2>
         <div class="samples">
           <div class="samples-head">
-            <span>実測サンプル</span>
+            <span>上限到達時に記録した値</span>
             <button id="samples-refresh" type="button">更新</button>
           </div>
           <ul id="sample-list"></ul>
           <p class="hint" id="sample-empty">
-            まだ実測サンプルはありません。上限に達したチャットでメーターの「上限到達を記録」を押すと追加されます。
+            まだ実測サンプルはありません。上限に達したチャットでメーターの「上限に達したら記録」を押すと追加されます。
           </p>
         </div>
       </section>
@@ -128,12 +214,15 @@
 
       <div class="actions">
         <button id="reset-position" type="button">メーター位置をリセット</button>
-        <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT を開く</a>
+        <span class="links">
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT</a>
+          <a href="https://claude.ai/" target="_blank" rel="noopener">Claude</a>
+        </span>
       </div>
 
       <p class="note">
         ※ 表示は推定値です。サーバー側の正確なトークン数は公開されていないため、実際の使用量とは
-        数%〜10%程度ずれる場合があります。
+        数%〜10%程度ずれる場合があります。Claude のトークン数は o200k による近似です。
       </p>
     </main>
 
