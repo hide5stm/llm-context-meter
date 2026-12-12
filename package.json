@@ -1,0 +1,47 @@
+{
+  "name": "llm-context-meter",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Chrome extension that visualizes ChatGPT context window usage with soft (compaction) and hard (force-stop) limit gauges.",
+  "license": "MIT",
+  "author": "Context Meter contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hide5stm/llm-context-meter.git"
+  },
+  "homepage": "https://github.com/hide5stm/llm-context-meter#readme",
+  "bugs": {
+    "url": "https://github.com/hide5stm/llm-context-meter/issues"
+  },
+  "keywords": [
+    "chrome-extension",
+    "chatgpt",
+    "context-window",
+    "token-counter",
+    "manifest-v3",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
+    "test:smoke": "node tests/smoke.mjs",
+    "test:popup": "node tests/popup-smoke.mjs",
+    "verify": "npm run typecheck && npm test && npm run build && npm run test:smoke && npm run test:popup",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "jsdom": "^29.1.1",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "gpt-tokenizer": "^4.1.2"
+  }
+}

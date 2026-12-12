@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Context Meter</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div>
+        <h1>Context Meter</h1>
+        <p class="sub">ChatGPT のコンテキスト使用量（推定）</p>
+      </div>
+      <span class="badge" id="version">v0.1.0</span>
+    </header>
+
+    <main>
+      <label class="row switch-row">
+        <span>メーターを表示</span>
+        <input id="enabled" type="checkbox" />
+      </label>
+
+      <section class="group">
+        <h2>圧縮開始（ソフト上限）</h2>
+
+        <label class="field">
+          <span class="field-label">契約プラン</span>
+          <select id="plan"></select>
+        </label>
+
+        <label class="row switch-row compact">
+          <span>プランを自動検出</span>
+          <input id="auto-plan" type="checkbox" />
+        </label>
+        <p class="hint">
+          ログイン中のプランを ChatGPT から取得します。取得できない場合は上で選んだプランを使います。
+        </p>
+
+        <label class="field">
+          <span class="field-label">上限モード</span>
+          <select id="limit-mode">
+            <option value="auto">自動（モデル名から判定）</option>
+            <option value="instant">Instant</option>
+            <option value="reasoning">Reasoning / Thinking</option>
+          </select>
+        </label>
+
+        <label class="row switch-row compact">
+          <span>圧縮開始を手動で指定</span>
+          <input id="override-enabled" type="checkbox" />
+        </label>
+        <div class="field inline">
+          <input id="override-value" type="number" min="1" step="1000" inputmode="numeric" />
+          <span class="unit">tokens</span>
+        </div>
+
+        <p class="effective" id="effective">—</p>
+        <p class="hint">
+          ここで指定するのは「圧縮が始まる目安」です。強制終了側の上限は下のハードリミットで設定します。
+        </p>
+      </section>
+
+      <section class="group">
+        <h2>ハードリミット（強制終了）</h2>
+
+        <label class="field">
+          <span class="field-label">取得方法</span>
+          <select id="hard-limit-mode">
+            <option value="auto">自動（カタログ検出 → モデル推定）</option>
+            <option value="model">モデルネイティブ上限</option>
+            <option value="custom">カスタム</option>
+          </select>
+        </label>
+
+        <div class="field inline" id="hard-limit-value-row">
+          <input
+            id="hard-limit-value"
+            type="number"
+            min="1"
+            step="1000"
+            inputmode="numeric"
+            placeholder="例: 872000"
+          />
+          <span class="unit">tokens</span>
+        </div>
+        <p class="hint">
+          公式な保存スレッド上限は非公開です。モデルカタログで `max_context_window`
+          が見つかればその値、なければモデル本来の上限を推定値として使います。Astra / GPT-6
+          Pro は 1,050,000 を推定値にします。
+        </p>
+        <p class="effective" id="hard-effective">—</p>
+
+        <div class="samples">
+          <div class="samples-head">
+            <span>実測サンプル</span>
+            <button id="samples-refresh" type="button">更新</button>
+          </div>
+          <ul id="sample-list"></ul>
+          <p class="hint" id="sample-empty">
+            まだ実測サンプルはありません。上限に達したチャットでメーターの「上限到達を記録」を押すと追加されます。
+          </p>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>表示と補正</h2>
+
+        <div class="field two">
+          <label>
+            <span class="field-label">警告（%）</span>
+            <input id="warn" type="number" min="1" max="100" step="1" inputmode="numeric" />
+          </label>
+          <label>
+            <span class="field-label">危険（%）</span>
+            <input id="danger" type="number" min="1" max="100" step="1" inputmode="numeric" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span class="field-label">システム/ツール補正（tokens）</span>
+          <input id="overhead" type="number" min="0" step="100" inputmode="numeric" />
+        </label>
+        <p class="hint">
+          ツール定義など、会話本文に現れない分の加算値です。実測と比べて調整してください。
+        </p>
+      </section>
+
+      <div class="actions">
+        <button id="reset-position" type="button">メーター位置をリセット</button>
+        <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT を開く</a>
+      </div>
+
+      <p class="note">
+        ※ 表示は推定値です。サーバー側の正確なトークン数は公開されていないため、実際の使用量とは
+        数%〜10%程度ずれる場合があります。
+      </p>
+    </main>
+
+    <script src="popup.js" defer></script>
+  </body>
+</html>
