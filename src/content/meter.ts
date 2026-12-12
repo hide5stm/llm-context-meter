@@ -1,6 +1,6 @@
-import type { MeterState, ProbeField } from '../shared/types';
-import type { Position, Settings } from '../shared/settings';
 import { clamp, formatNumber } from '../shared/format';
+import type { Position, Settings } from '../shared/settings';
+import type { MeterState, ProbeField } from '../shared/types';
 
 const HOST_ID = 'lcm-context-meter';
 const RING_SIZE = 54;
@@ -531,8 +531,12 @@ export class Meter {
     this.host.addEventListener('pointerup', this.handlePointerUp);
     this.host.addEventListener('pointercancel', this.handlePointerUp);
     this.ring.addEventListener('click', this.handleRingClick);
-    (meter.querySelector('.close') as HTMLButtonElement).addEventListener('click', () => this.closePanel());
-    (meter.querySelector('.refresh') as HTMLButtonElement).addEventListener('click', () => this.onRefresh());
+    (meter.querySelector('.close') as HTMLButtonElement).addEventListener('click', () =>
+      this.closePanel(),
+    );
+    (meter.querySelector('.refresh') as HTMLButtonElement).addEventListener('click', () =>
+      this.onRefresh(),
+    );
     (meter.querySelector('.probe-refresh') as HTMLButtonElement).addEventListener('click', () =>
       this.onProbeRefresh(),
     );
@@ -634,10 +638,7 @@ export class Meter {
         )})`
       : 'ハード 不明';
     this.ring.title = `${softTitle} · ${hardTitle}`;
-    this.ring.setAttribute(
-      'aria-label',
-      `コンテキスト使用率。${softTitle}。${hardTitle}。`,
-    );
+    this.ring.setAttribute('aria-label', `コンテキスト使用率。${softTitle}。${hardTitle}。`);
 
     this.bigPct.textContent = displayPercent > 100 ? '100%+' : `${Math.round(displayPercent)}%`;
     this.tokensLine.textContent = state.hardLimit

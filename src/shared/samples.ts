@@ -28,17 +28,17 @@ export async function loadHardLimitSamples(): Promise<HardLimitSample[]> {
   const stored = await chrome.storage.local.get(HARD_LIMIT_SAMPLES_KEY);
   const value = stored[HARD_LIMIT_SAMPLES_KEY];
   if (!Array.isArray(value)) return [];
-  return value.filter(isSample).sort((a, b) => b.at - a.at).slice(0, MAX_SAMPLES);
+  return value
+    .filter(isSample)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, MAX_SAMPLES);
 }
 
-export async function addHardLimitSample(
-  sample: HardLimitSample,
-): Promise<HardLimitSample[]> {
+export async function addHardLimitSample(sample: HardLimitSample): Promise<HardLimitSample[]> {
   const existing = await loadHardLimitSamples();
   const duplicate = existing.some(
     (item) =>
-      item.conversationId === sample.conversationId &&
-      Math.abs(item.used - sample.used) < 1000,
+      item.conversationId === sample.conversationId && Math.abs(item.used - sample.used) < 1000,
   );
   if (duplicate) return existing;
 

@@ -1,6 +1,6 @@
-import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
+import { build } from 'esbuild';
 
 const outdir = 'dist-test';
 await rm(outdir, { recursive: true, force: true });

@@ -1,5 +1,5 @@
-import type { ConversationMessage, LimitHint, Role } from '../shared/types';
 import { looksLikeReasoningModel, type Plan } from '../shared/limits';
+import type { ConversationMessage, LimitHint, Role } from '../shared/types';
 
 const SESSION_ENDPOINT = '/api/auth/session';
 const CONVERSATION_ENDPOINT = '/backend-api/conversation';
@@ -46,7 +46,7 @@ export interface ConversationData {
 
 export function getConversationId(): string | null {
   const match = location.pathname.match(/\/c\/([A-Za-z0-9_-]+)/);
-  return match ? match[1] ?? null : null;
+  return match ? (match[1] ?? null) : null;
 }
 
 export function isChatSurface(): boolean {
@@ -539,19 +539,14 @@ function primitiveText(value: unknown): string | null {
   return null;
 }
 
-function walkLimitFields(
-  value: unknown,
-  prefix: string,
-  depth: number,
-  out: LimitHint[],
-): void {
+function walkLimitFields(value: unknown, prefix: string, depth: number, out: LimitHint[]): void {
   if (depth > 3 || value === null || typeof value !== 'object') return;
 
   if (Array.isArray(value)) {
     if (value.length <= 5) {
-      value.forEach((item, index) =>
-        walkLimitFields(item, `${prefix}[${index}]`, depth + 1, out),
-      );
+      value.forEach((item, index) => {
+        walkLimitFields(item, `${prefix}[${index}]`, depth + 1, out);
+      });
     }
     return;
   }
@@ -562,11 +557,7 @@ function walkLimitFields(
     if (text !== null && LIMIT_KEY_PATTERN.test(key)) {
       out.push({ key: path, value: text });
     }
-    if (
-      child &&
-      typeof child === 'object' &&
-      (key === 'metadata' || LIMIT_KEY_PATTERN.test(key))
-    ) {
+    if (child && typeof child === 'object' && (key === 'metadata' || LIMIT_KEY_PATTERN.test(key))) {
       walkLimitFields(child, path, depth + 1, out);
     }
   }

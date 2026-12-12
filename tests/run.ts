@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {
   detectCompaction,
-  extractConversationModel,
-  parseAccountPlan,
-  normalizePlanValue,
-  parseConversation,
   extractApiContent,
+  extractConversationModel,
+  normalizePlanValue,
+  parseAccountPlan,
+  parseConversation,
   scanLimitHints,
 } from '../src/content/chatgpt';
-import { computeUsage } from '../src/content/usage';
 import { countMessage } from '../src/content/counter';
+import { computeUsage } from '../src/content/usage';
 import {
   formatModelLabel,
   looksLikeReasoningModel,
@@ -32,12 +32,18 @@ function testParse(): void {
       sys: {
         id: 'sys',
         parent: null,
-        message: { author: { role: 'system' }, content: { content_type: 'text', parts: ['You are helpful.'] } },
+        message: {
+          author: { role: 'system' },
+          content: { content_type: 'text', parts: ['You are helpful.'] },
+        },
       },
       u1: {
         id: 'u1',
         parent: 'sys',
-        message: { author: { role: 'user' }, content: { content_type: 'text', parts: ['Hello **world**'] } },
+        message: {
+          author: { role: 'user' },
+          content: { content_type: 'text', parts: ['Hello **world**'] },
+        },
       },
       a1: {
         id: 'a1',
@@ -81,7 +87,10 @@ function testParse(): void {
       a3: {
         id: 'a3',
         parent: 'u1',
-        message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['Old branch'] } },
+        message: {
+          author: { role: 'assistant' },
+          content: { content_type: 'text', parts: ['Old branch'] },
+        },
       },
     },
   };
@@ -169,12 +178,7 @@ function testModelDetection(): void {
   assert.equal(domOnly.slug, 'gpt-6-2-astra-high');
 
   // A generic API slug can be refined by the DOM label.
-  const generic = resolveModelContext(
-    'gpt-6-2',
-    'gpt-6-2',
-    'gpt-6-2-astra-high',
-    'Astra 6.2 High',
-  );
+  const generic = resolveModelContext('gpt-6-2', 'gpt-6-2', 'gpt-6-2-astra-high', 'Astra 6.2 High');
   assert.equal(generic.limit?.limit, 1_050_000);
   assert.equal(generic.slug, 'gpt-6-2-astra-high');
 
@@ -215,9 +219,7 @@ function testLimitHints(): void {
   );
   assert.ok(hints.some((hint) => /max_context_window/.test(hint.key) && hint.value === '872000'));
   assert.ok(
-    hints.some(
-      (hint) => /auto_compact_token_limit/.test(hint.key) && hint.value === '230400',
-    ),
+    hints.some((hint) => /auto_compact_token_limit/.test(hint.key) && hint.value === '230400'),
   );
   assert.equal(detectCompaction(payload, hints), false);
 

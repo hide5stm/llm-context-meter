@@ -1,19 +1,19 @@
+import { formatNumber } from '../shared/format';
+import { isPlan, PLAN_ORDER, PLANS, type Plan, resolveLimit } from '../shared/limits';
+import {
+  HARD_LIMIT_SAMPLES_KEY,
+  type HardLimitSample,
+  loadHardLimitSamples,
+} from '../shared/samples';
 import {
   DEFAULT_SETTINGS,
   DETECTED_PLAN_KEY,
-  loadSettings,
-  saveSettings,
   type HardLimitMode,
   type LimitModeSetting,
+  loadSettings,
   type Settings,
+  saveSettings,
 } from '../shared/settings';
-import { PLAN_ORDER, PLANS, isPlan, resolveLimit, type Plan } from '../shared/limits';
-import { formatNumber } from '../shared/format';
-import {
-  HARD_LIMIT_SAMPLES_KEY,
-  loadHardLimitSamples,
-  type HardLimitSample,
-} from '../shared/samples';
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -110,9 +110,7 @@ function render(settings: Settings): void {
   hardLimitModeEl.value = settings.hardLimitMode;
   hardLimitValueRow.hidden = settings.hardLimitMode !== 'custom';
   hardLimitValueEl.disabled = settings.hardLimitMode !== 'custom';
-  hardLimitValueEl.value = settings.hardLimitOverride
-    ? String(settings.hardLimitOverride)
-    : '';
+  hardLimitValueEl.value = settings.hardLimitOverride ? String(settings.hardLimitOverride) : '';
   warnEl.value = String(settings.warnThreshold);
   dangerEl.value = String(settings.dangerThreshold);
   overheadEl.value = String(settings.overheadTokens);
@@ -127,7 +125,8 @@ function readForm(): Partial<Settings> {
 
   if (overrideEnabledEl.checked) {
     const value = Math.round(numberValue(overrideValueEl, 0));
-    limitOverride = value > 0 ? value : resolveLimit(plan, limitMode === 'reasoning' ? 'reasoning' : 'instant');
+    limitOverride =
+      value > 0 ? value : resolveLimit(plan, limitMode === 'reasoning' ? 'reasoning' : 'instant');
   }
 
   const hardLimitMode = hardLimitModeEl.value as HardLimitMode;

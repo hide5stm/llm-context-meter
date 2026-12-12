@@ -18,7 +18,9 @@ mkdirSync(outDir, { recursive: true });
 try {
   execFileSync('zip', ['-r', zipPath, '.'], { cwd: 'dist', stdio: 'inherit' });
 } catch (error) {
-  console.error('zip コマンドの実行に失敗しました。zip がインストールされているか確認してください。');
+  console.error(
+    'zip コマンドの実行に失敗しました。zip がインストールされているか確認してください。',
+  );
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }

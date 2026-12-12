@@ -73,13 +73,25 @@ const plan = doc.getElementById('plan');
 const effective = doc.getElementById('effective');
 
 assert.equal(plan.options.length, 6, 'all plans should be listed');
-assert.match(effective.textContent, /Plus/, `effective limit should mention Plus, got "${effective.textContent}"`);
-assert.equal(doc.getElementById('auto-plan').checked, true, 'auto plan detection should default on');
+assert.match(
+  effective.textContent,
+  /Plus/,
+  `effective limit should mention Plus, got "${effective.textContent}"`,
+);
+assert.equal(
+  doc.getElementById('auto-plan').checked,
+  true,
+  'auto plan detection should default on',
+);
 assert.equal(doc.getElementById('override-value').disabled, true, 'override input starts disabled');
 
 const hardMode = doc.getElementById('hard-limit-mode');
 assert.equal(hardMode.value, 'auto', 'hard limit mode should default to auto');
-assert.equal(doc.getElementById('hard-limit-value').disabled, true, 'hard custom input starts disabled');
+assert.equal(
+  doc.getElementById('hard-limit-value').disabled,
+  true,
+  'hard custom input starts disabled',
+);
 
 const sampleList = doc.getElementById('sample-list');
 assert.equal(sampleList.children.length, 1, 'stored hard-limit sample should be listed');

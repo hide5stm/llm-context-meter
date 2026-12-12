@@ -1,11 +1,8 @@
-import { apiGet } from './chatgpt';
 import type { LimitHint, ProbeField, ProbeInfo } from '../shared/types';
+import { apiGet } from './chatgpt';
 
 const CATALOG_TTL_MS = 10 * 60_000;
-const ENDPOINTS = [
-  '/backend-api/models',
-  '/backend-api/codex/models?client_version=99.0.0',
-];
+const ENDPOINTS = ['/backend-api/models', '/backend-api/codex/models?client_version=99.0.0'];
 const INTERESTING_KEY = /(context|token|limit|compact|window|max|length|percent)/i;
 
 let cache: { key: string; at: number; info: ProbeInfo } | null = null;
@@ -75,18 +72,13 @@ function findEntry(
   return null;
 }
 
-function collectFields(
-  value: unknown,
-  prefix: string,
-  depth: number,
-  out: ProbeField[],
-): void {
+function collectFields(value: unknown, prefix: string, depth: number, out: ProbeField[]): void {
   if (depth > 4 || value === null || typeof value !== 'object' || out.length >= 100) return;
 
   if (Array.isArray(value)) {
-    value.slice(0, 5).forEach((item, index) =>
-      collectFields(item, `${prefix}[${index}]`, depth + 1, out),
-    );
+    value.slice(0, 5).forEach((item, index) => {
+      collectFields(item, `${prefix}[${index}]`, depth + 1, out);
+    });
     return;
   }
 

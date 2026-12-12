@@ -1,23 +1,25 @@
-import { Meter } from './meter';
+import {
+  type LimitMode,
+  PLANS,
+  type Plan,
+  resolveLimit,
+  resolveModelContext,
+  resolveNativeLimit,
+} from '../shared/limits';
+import { type HardLimitSample, loadHardLimitSamples } from '../shared/samples';
 import {
   DEFAULT_SETTINGS,
   DETECTED_PLAN_KEY,
   loadSettings,
-  saveSettings,
-  watchSettings,
   type Position,
   type Settings,
+  saveSettings,
+  watchSettings,
 } from '../shared/settings';
-import {
-  PLANS,
-  resolveLimit,
-  resolveModelContext,
-  resolveNativeLimit,
-  type LimitMode,
-  type Plan,
-} from '../shared/limits';
+import type { HardLimitSource, MeterState, ProbeInfo } from '../shared/types';
 import { catalogHardLimit, probeModelCatalog } from './catalog';
 import {
+  type ConversationData,
   countDomMessages,
   fetchAccountPlan,
   fetchConversation,
@@ -26,12 +28,10 @@ import {
   getModelInfo,
   isChatSurface,
   isStreaming,
-  type ConversationData,
 } from './chatgpt';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
+import { Meter } from './meter';
 import { computeUsage } from './usage';
-import { loadHardLimitSamples, type HardLimitSample } from '../shared/samples';
-import type { HardLimitSource, MeterState, ProbeInfo } from '../shared/types';
 
 const API_TTL_MS = 2500;
 const REFRESH_DEBOUNCE_MS = 350;
@@ -159,10 +159,7 @@ function updateState(
       .length ?? 0;
   const domCount = conversationId ? countDomMessages() : 0;
   const needsDom =
-    streaming ||
-    !apiData ||
-    apiData.messages.length === 0 ||
-    domCount > apiVisibleCount;
+    streaming || !apiData || apiData.messages.length === 0 || domCount > apiVisibleCount;
   const domMessages = needsDom ? getDomMessages() : [];
   const domModel = getModelInfo();
   const model = resolveModelContext(
@@ -200,10 +197,7 @@ function updateState(
   const hardPercent = hard.value && hard.value > 0 ? (usage.used / hard.value) * 100 : 0;
   const alreadySampled = conversationId ? sampledConversations.has(conversationId) : false;
   const autoRecord =
-    !alreadySampled &&
-    Boolean(conversationId) &&
-    usage.used > softLimit &&
-    detectMaxLengthNotice();
+    !alreadySampled && Boolean(conversationId) && usage.used > softLimit && detectMaxLengthNotice();
 
   const limitLabel = customLimit
     ? 'カスタム上限'

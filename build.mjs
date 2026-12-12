@@ -1,6 +1,6 @@
-import { build, context } from 'esbuild';
-import { cp, mkdir, rm, access } from 'node:fs/promises';
+import { access, cp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { build, context } from 'esbuild';
 
 const watch = process.argv.includes('--watch');
 const outdir = 'dist';

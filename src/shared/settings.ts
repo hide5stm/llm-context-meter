@@ -50,7 +50,9 @@ function finiteNumber(value: unknown, fallback: number): number {
 }
 
 function optionalPositive(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : null;
 }
 
 function normalizeHardLimitMode(value: unknown): HardLimitMode {
@@ -59,8 +61,17 @@ function normalizeHardLimitMode(value: unknown): HardLimitMode {
 
 export function normalizeSettings(raw: unknown): Settings {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings>;
-  const warn = Math.min(100, Math.max(1, Math.round(finiteNumber(input.warnThreshold, DEFAULT_SETTINGS.warnThreshold))));
-  const danger = Math.min(100, Math.max(warn, Math.round(finiteNumber(input.dangerThreshold, DEFAULT_SETTINGS.dangerThreshold))));
+  const warn = Math.min(
+    100,
+    Math.max(1, Math.round(finiteNumber(input.warnThreshold, DEFAULT_SETTINGS.warnThreshold))),
+  );
+  const danger = Math.min(
+    100,
+    Math.max(
+      warn,
+      Math.round(finiteNumber(input.dangerThreshold, DEFAULT_SETTINGS.dangerThreshold)),
+    ),
+  );
   const limitMode: LimitModeSetting =
     input.limitMode === 'instant' || input.limitMode === 'reasoning' ? input.limitMode : 'auto';
   const hardLimitMode = normalizeHardLimitMode(input.hardLimitMode);
@@ -83,7 +94,10 @@ export function normalizeSettings(raw: unknown): Settings {
     hardLimitOverride: optionalPositive(input.hardLimitOverride),
     warnThreshold: warn,
     dangerThreshold: danger,
-    overheadTokens: Math.min(500_000, Math.max(0, Math.round(finiteNumber(input.overheadTokens, DEFAULT_SETTINGS.overheadTokens)))),
+    overheadTokens: Math.min(
+      500_000,
+      Math.max(0, Math.round(finiteNumber(input.overheadTokens, DEFAULT_SETTINGS.overheadTokens))),
+    ),
     position,
   };
 }
@@ -101,10 +115,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 }
 
 export function watchSettings(callback: (settings: Settings) => void): () => void {
-  const listener = (
-    changes: { [key: string]: chrome.storage.StorageChange },
-    areaName: string,
-  ) => {
+  const listener = (changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => {
     if (areaName !== 'local') return;
     const change = changes[SETTINGS_KEY];
     if (!change) return;
