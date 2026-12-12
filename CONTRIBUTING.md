@@ -15,11 +15,20 @@ npm run verify
 
 `npm run verify` は以下をまとめて実行します。
 
+- Biome の lint / format チェック
 - TypeScript の型チェック
 - 会話パーサー・使用量計算・上限のユニットテスト
 - ビルド
-- jsdom によるコンテンツスクリプトのスモークテスト
+- jsdom による ChatGPT / Claude のコンテンツスクリプト スモークテスト
 - 設定画面のスモークテスト
+
+個別に実行する場合:
+
+```bash
+npm run test:smoke   # ChatGPT
+npm run test:claude  # Claude
+npm run test:popup   # 設定画面
+```
 
 ## 拡張機能の読み込み
 
@@ -43,7 +52,17 @@ npm run package
 - `dist/` や `artifacts/` はコミットしないでください（`.gitignore` 済み）。
 - 会話データを外部へ送信する変更は受け付けません。
 - UI やロジックを変更した場合は、README / CHANGELOG の更新もお願いします。
-- ChatGPT の DOM / API 変更で壊れやすいため、再現手順や「デバッグ / 上限情報」の内容があると助かります。
+- ChatGPT / Claude の DOM / API 変更で壊れやすいため、再現手順や「デバッグ / 上限情報」の内容があると助かります。
+
+## Provider Adapter
+
+サービス固有の実装は `src/content/providers/` に分離されています。
+
+- `providers/types.ts` — `ProviderAdapter` インターフェース
+- `providers/chatgpt/` — ChatGPT の API / DOM / モデル / 上限
+- `providers/claude/` — Claude の API / DOM / モデル窓 / 上限
+
+新しいサービスを追加する場合は、`ProviderAdapter` を実装し、`providers/index.ts` に登録してください。
 
 ## ライセンス
 

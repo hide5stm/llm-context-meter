@@ -4,7 +4,7 @@
 
 ## 日本語
 
-Context Meter for ChatGPT（以下「本拡張」）は、ChatGPT の会話がコンテキストウィンドウをどれだけ使っているかを推定表示する Chrome 拡張です。
+LLM Context Meter（以下「本拡張」）は、ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ使っているかを推定表示する Chrome 拡張です。
 
 ### 収集する情報
 
@@ -20,12 +20,19 @@ Context Meter for ChatGPT（以下「本拡張」）は、ChatGPT の会話が�
 
 本拡張は、ChatGPT のページ上で同一オリジンの内部 API にアクセスします。
 
+ChatGPT:
+
 - `GET /api/auth/session`（ログインセッションの確認）
 - `GET /backend-api/conversation/{id}`（会話とモデル情報の取得）
 - `GET /backend-api/accounts/check/v4-2023-04-27`（プラン情報の取得）
 - `GET /backend-api/models` など（モデルカタログのプローブ）
 
-これらは `chatgpt.com` / `chat.openai.com` に対するリクエストであり、会話データを外部サーバーへ送信するものではありません。認証には、そのページの既存のログインセッション（Cookie / アクセストークン）を利用します。
+Claude:
+
+- `GET /api/organizations`（組織IDの取得）
+- `GET /api/organizations/{org}/chat_conversations/{id}`（会話の取得）
+
+これらは `chatgpt.com` / `chat.openai.com` / `claude.ai` に対する同一オリジンのリクエストであり、会話データを外部サーバーへ送信するものではありません。認証には、そのページの既存のログインセッション（Cookie / アクセストークン）を利用します。
 
 ### 保存場所
 
@@ -47,4 +54,4 @@ GitHub の Issues からお願いします: https://github.com/hide5stm/llm-cont
 
 ## English summary
 
-Context Meter for ChatGPT does **not** collect or transmit data to the developer or any third party. All processing happens locally in the browser. The extension reads ChatGPT conversation data through the site's own same-origin backend API using the existing login session (for example `/backend-api/conversation/{id}` and `/backend-api/models`), and stores settings and local samples in `chrome.storage.local`. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks the copy button. This is an unofficial extension and is not affiliated with OpenAI.
+LLM Context Meter does **not** collect or transmit data to the developer or any third party. All processing happens locally in the browser. The extension reads ChatGPT and Claude conversation data through each site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`), and stores settings and local samples in `chrome.storage.local`. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks the copy button. This is an unofficial extension and is not affiliated with OpenAI or Anthropic.

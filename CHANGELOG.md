@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- Claude.ai web chat support (claude.ai/chat, cookie-based API + DOM fallback).
+- Provider Adapter architecture (`content/providers/`) with independent ChatGPT and Claude adapters.
+- Claude model-window table (1M / 500K / 200K) and soft limit at 95% by default.
+- Provider tabs in the settings popup with independent ChatGPT / Claude settings.
+- Provider-aware hard-limit samples and active-provider persistence.
+- Claude smoke test and unit tests for the parser, model windows, and settings migration.
+- Biome lint/format and CI integration.
+
+### Changed
+
+- Extension renamed to **LLM Context Meter**.
+- Settings schema migrated to v2 (`providers.chatgpt` / `providers.claude`); v1 settings are migrated automatically.
+- Claude tokens are approximated with o200k (Anthropic's tokenizer is not public).
+- Host permissions now include `https://claude.ai/*`.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
