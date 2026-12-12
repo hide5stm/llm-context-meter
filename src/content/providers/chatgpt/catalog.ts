@@ -1,5 +1,5 @@
-import type { LimitHint, ProbeField, ProbeInfo } from '../shared/types';
-import { apiGet } from './chatgpt';
+import type { LimitHint, ProbeField, ProbeInfo } from '../../../shared/types';
+import { apiGet } from './api';
 
 const CATALOG_TTL_MS = 10 * 60_000;
 const ENDPOINTS = ['/backend-api/models', '/backend-api/codex/models?client_version=99.0.0'];

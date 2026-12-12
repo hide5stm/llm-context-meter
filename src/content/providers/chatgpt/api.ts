@@ -1,5 +1,6 @@
-import { looksLikeReasoningModel, type Plan } from '../shared/limits';
-import type { ConversationMessage, LimitHint, Role } from '../shared/types';
+import { looksLikeReasoningModel, type Plan } from '../../../shared/limits';
+import type { ConversationMessage, LimitHint, Role } from '../../../shared/types';
+import type { ProviderConversationData } from '../types';
 
 const SESSION_ENDPOINT = '/api/auth/session';
 const CONVERSATION_ENDPOINT = '/backend-api/conversation';
@@ -31,17 +32,6 @@ interface ConversationPayload {
   resolved_model_slug?: string;
   model?: unknown;
   metadata?: Record<string, unknown>;
-}
-
-export interface ConversationData {
-  messages: ConversationMessage[];
-  /** Best single slug for display (usually the model the user selected). */
-  modelSlug: string;
-  /** All model slugs found in the payload, joined for limit detection. */
-  modelHints: string;
-  /** Interesting limit/context/compaction fields found in the payload. */
-  limitHints: LimitHint[];
-  compactionDetected: boolean;
 }
 
 export function getConversationId(): string | null {
@@ -286,7 +276,7 @@ export async function apiGet(path: string): Promise<Response> {
   throw lastError instanceof Error ? lastError : new Error('API取得に失敗しました');
 }
 
-export async function fetchConversation(conversationId: string): Promise<ConversationData> {
+export async function fetchConversation(conversationId: string): Promise<ProviderConversationData> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const token = await getAccessToken(attempt > 0);
     const response = await fetchWithTimeout(

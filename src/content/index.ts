@@ -1,11 +1,4 @@
-import {
-  type LimitMode,
-  PLANS,
-  type Plan,
-  resolveLimit,
-  resolveModelContext,
-  resolveNativeLimit,
-} from '../shared/limits';
+import type { Plan } from '../shared/limits';
 import { type HardLimitSample, loadHardLimitSamples } from '../shared/samples';
 import {
   DEFAULT_SETTINGS,
@@ -16,26 +9,18 @@ import {
   saveSettings,
   watchSettings,
 } from '../shared/settings';
-import type { HardLimitSource, MeterState, ProbeInfo } from '../shared/types';
-import { catalogHardLimit, probeModelCatalog } from './catalog';
-import {
-  type ConversationData,
-  countDomMessages,
-  fetchAccountPlan,
-  fetchConversation,
-  getConversationId,
-  getDomMessages,
-  getModelInfo,
-  isChatSurface,
-  isStreaming,
-} from './chatgpt';
+import type { MeterState, ProbeInfo, ProviderId } from '../shared/types';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
 import { Meter } from './meter';
+import { getAdapter } from './providers';
+import type { ProviderAdapter, ProviderConversationData } from './providers/types';
 import { computeUsage } from './usage';
 
 const API_TTL_MS = 2500;
 const REFRESH_DEBOUNCE_MS = 350;
 const STREAMING_REFRESH_MS = 1200;
+
+const provider = getAdapter(location.hostname);
 
 let settings: Settings;
 let meter: Meter;
@@ -52,10 +37,22 @@ let probeForce = false;
 let lastState: MeterState | null = null;
 
 const sampledConversations = new Set<string>();
-const apiCache = new Map<string, { data: ConversationData; at: number }>();
-const inFlight = new Map<string, Promise<ConversationData>>();
+const apiCache = new Map<string, { data: ProviderConversationData; at: number }>();
+const inFlight = new Map<string, Promise<ProviderConversationData>>();
 
-function getConversationData(conversationId: string, force: boolean): Promise<ConversationData> {
+function sampleKey(providerId: ProviderId, conversationId: string): string {
+  return `${providerId}:${conversationId}`;
+}
+
+function requireProvider(): ProviderAdapter {
+  if (!provider) throw new Error(`No provider adapter for ${location.hostname}`);
+  return provider;
+}
+
+function getConversationData(
+  conversationId: string,
+  force: boolean,
+): Promise<ProviderConversationData> {
   const cached = apiCache.get(conversationId);
   if (!force && cached && Date.now() - cached.at < API_TTL_MS) {
     return Promise.resolve(cached.data);
@@ -64,7 +61,8 @@ function getConversationData(conversationId: string, force: boolean): Promise<Co
   const pending = inFlight.get(conversationId);
   if (pending) return pending;
 
-  const promise = fetchConversation(conversationId)
+  const promise = requireProvider()
+    .fetchConversation(conversationId)
     .then((data) => {
       apiCache.set(conversationId, { data, at: Date.now() });
       return data;
@@ -98,32 +96,15 @@ function requestProbeRefresh(): void {
   requestImmediateRefresh();
 }
 
-function resolveHardLimit(
-  modelHints: string,
-  probe: ProbeInfo | null,
-): { value: number | null; source: HardLimitSource; label: string } {
-  if (settings.hardLimitMode === 'custom') {
-    const value = settings.hardLimitOverride;
-    if (value && value > 0) return { value, source: 'custom', label: 'カスタム' };
-  }
-
-  if (settings.hardLimitMode === 'auto') {
-    const fromCatalog = catalogHardLimit(probe);
-    if (fromCatalog) return { value: fromCatalog, source: 'catalog', label: 'カタログ検出' };
-  }
-
-  const native = resolveNativeLimit(modelHints);
-  if (native) return { value: native.limit, source: 'model', label: native.label };
-  return { value: null, source: 'unknown', label: '不明' };
-}
-
 async function recordStateSample(state: MeterState, force = false): Promise<void> {
   if (!state.conversationId) return;
-  if (!force && sampledConversations.has(state.conversationId)) return;
+  const key = sampleKey(state.provider, state.conversationId);
+  if (!force && sampledConversations.has(key)) return;
 
-  sampledConversations.add(state.conversationId);
+  sampledConversations.add(key);
   const sample: HardLimitSample = {
     at: Date.now(),
+    provider: state.provider,
     conversationId: state.conversationId,
     model: state.model,
     modelSlug: state.modelSlug,
@@ -137,53 +118,34 @@ async function recordStateSample(state: MeterState, force = false): Promise<void
   try {
     await recordHardLimitSample(sample);
   } catch {
-    sampledConversations.delete(state.conversationId);
+    sampledConversations.delete(key);
     return;
   }
 
-  if (lastState?.conversationId === state.conversationId) {
+  if (lastState?.provider === state.provider && lastState.conversationId === state.conversationId) {
     lastState = { ...lastState, hardLimitReached: true };
     meter.setState(lastState);
   }
 }
 
 function updateState(
-  apiData: ConversationData | null,
+  apiData: ProviderConversationData | null,
   error: string,
   probe: ProbeInfo | null,
 ): void {
-  const conversationId = getConversationId();
-  const streaming = isStreaming();
+  const adapter = requireProvider();
+  const conversationId = adapter.getConversationId();
+  const streaming = adapter.isStreaming();
   const apiVisibleCount =
     apiData?.messages.filter((message) => message.role === 'user' || message.role === 'assistant')
       .length ?? 0;
-  const domCount = conversationId ? countDomMessages() : 0;
+  const domCount = conversationId ? adapter.countDomMessages() : 0;
   const needsDom =
     streaming || !apiData || apiData.messages.length === 0 || domCount > apiVisibleCount;
-  const domMessages = needsDom ? getDomMessages() : [];
-  const domModel = getModelInfo();
-  const model = resolveModelContext(
-    apiData?.modelSlug ?? '',
-    apiData?.modelHints ?? '',
-    domModel.slug,
-    domModel.label,
-  );
-
-  const mode: LimitMode =
-    settings.limitMode === 'auto'
-      ? model.reasoning
-        ? 'reasoning'
-        : 'instant'
-      : settings.limitMode;
-
-  const autoPlan = settings.autoPlan && detectedPlan !== null;
-  const effectivePlan = autoPlan && detectedPlan ? detectedPlan : settings.plan;
-
-  const customLimit =
-    settings.limitOverride && settings.limitOverride > 0 ? settings.limitOverride : null;
-  // The soft limit is the plan's request/compaction window. Model-native
-  // windows (Astra/GPT-6 etc.) are used for the hard-limit estimate instead.
-  const softLimit = customLimit ?? resolveLimit(effectivePlan, mode);
+  const domMessages = needsDom ? adapter.getDomMessages() : [];
+  const domModel = adapter.getModelInfo();
+  const model = adapter.resolveModel(apiData, domModel);
+  const limits = adapter.resolveLimits({ model, settings, probe, detectedPlan });
 
   const usage = computeUsage({
     apiMessages: apiData?.messages ?? null,
@@ -192,35 +154,36 @@ function updateState(
     streaming,
   });
 
+  const softLimit = limits.soft;
   const softPercent = softLimit > 0 ? (usage.used / softLimit) * 100 : 0;
-  const hard = resolveHardLimit(model.hints, probe);
-  const hardPercent = hard.value && hard.value > 0 ? (usage.used / hard.value) * 100 : 0;
-  const alreadySampled = conversationId ? sampledConversations.has(conversationId) : false;
+  const hardPercent = limits.hard && limits.hard > 0 ? (usage.used / limits.hard) * 100 : 0;
+  const alreadySampled = conversationId
+    ? sampledConversations.has(sampleKey(adapter.id, conversationId))
+    : false;
   const autoRecord =
-    !alreadySampled && Boolean(conversationId) && usage.used > softLimit && detectMaxLengthNotice();
-
-  const limitLabel = customLimit
-    ? 'カスタム上限'
-    : `${PLANS[effectivePlan].label}${autoPlan ? '・自動検出' : ''} / ${
-        mode === 'reasoning' ? 'Reasoning' : 'Instant'
-      }`;
+    !alreadySampled &&
+    Boolean(conversationId) &&
+    usage.used > softLimit &&
+    detectMaxLengthNotice(adapter.maxLengthPatterns);
 
   const state: MeterState = {
-    percent: hard.value ? hardPercent : softPercent,
+    provider: adapter.id,
+    providerLabel: adapter.displayName,
+    percent: limits.hard ? hardPercent : softPercent,
     used: usage.used,
     limit: softLimit,
     softPercent,
-    hardLimit: hard.value,
+    hardLimit: limits.hard,
     hardPercent,
-    hardLimitSource: hard.source,
-    hardLimitLabel: hard.label,
+    hardLimitSource: limits.hardSource,
+    hardLimitLabel: limits.hardLabel,
     compactionActive: usage.used > softLimit,
     compactionDetected: Boolean(apiData?.compactionDetected),
     hardLimitReached: alreadySampled || autoRecord,
     probe,
     model: model.label,
     modelSlug: model.slug,
-    limitLabel,
+    limitLabel: limits.softLabel,
     source: conversationId ? usage.source : 'dom',
     streaming,
     messageCount: usage.messageCount,
@@ -231,7 +194,7 @@ function updateState(
 
   lastState = state;
   meter.setState(state);
-  meter.setVisible(settings.enabled && isChatSurface());
+  meter.setVisible(settings.enabled && adapter.isChatSurface());
 
   if (autoRecord) void recordStateSample(state);
 
@@ -247,18 +210,14 @@ function updateState(
 }
 
 async function refineProbe(
-  apiData: ConversationData | null,
+  apiData: ProviderConversationData | null,
   error: string,
   seq: number,
   force: boolean,
 ): Promise<void> {
-  const domModel = getModelInfo();
-  const model = resolveModelContext(
-    apiData?.modelSlug ?? '',
-    apiData?.modelHints ?? '',
-    domModel.slug,
-    domModel.label,
-  );
+  const adapter = requireProvider();
+  const domModel = adapter.getModelInfo();
+  const model = adapter.resolveModel(apiData, domModel);
   const key = `${model.slug}|${model.hints}`;
 
   if (!force && lastProbe && lastProbeKey === key) {
@@ -269,9 +228,9 @@ async function refineProbe(
     return;
   }
 
-  let probe: ProbeInfo;
+  let probe: ProbeInfo | null;
   try {
-    probe = await probeModelCatalog(model.slug, model.hints, apiData?.limitHints ?? [], force);
+    probe = await adapter.fetchProbe(model, apiData, force);
   } catch {
     return;
   }
@@ -283,7 +242,8 @@ async function refineProbe(
 }
 
 async function refresh(force = false): Promise<void> {
-  if (!settings.enabled || !isChatSurface()) {
+  const adapter = requireProvider();
+  if (!settings.enabled || !adapter.isChatSurface()) {
     meter.setVisible(false);
     return;
   }
@@ -294,8 +254,8 @@ async function refresh(force = false): Promise<void> {
   const forceProbeNow = probeForce;
   probeForce = false;
 
-  const conversationId = getConversationId();
-  let apiData: ConversationData | null = null;
+  const conversationId = adapter.getConversationId();
+  let apiData: ProviderConversationData | null = null;
   let error = '';
 
   if (conversationId) {
@@ -308,13 +268,8 @@ async function refresh(force = false): Promise<void> {
 
   if (seq !== refreshSeq) return;
 
-  const domModel = getModelInfo();
-  const model = resolveModelContext(
-    apiData?.modelSlug ?? '',
-    apiData?.modelHints ?? '',
-    domModel.slug,
-    domModel.label,
-  );
+  const domModel = adapter.getModelInfo();
+  const model = adapter.resolveModel(apiData, domModel);
   const key = `${model.slug}|${model.hints}`;
   const cachedProbe = lastProbe && lastProbeKey === key ? lastProbe : null;
 
@@ -323,9 +278,10 @@ async function refresh(force = false): Promise<void> {
 }
 
 async function detectPlan(): Promise<void> {
-  if (!settings.autoPlan) return;
+  const adapter = requireProvider();
+  if (!adapter.detectPlan || !settings.autoPlan) return;
   try {
-    const plan = await fetchAccountPlan();
+    const plan = await adapter.detectPlan();
     if (!plan) return;
 
     if (plan !== detectedPlan) {
@@ -355,7 +311,7 @@ function installSettingsWatcher(): void {
     const autoPlanTurnedOn = next.autoPlan && !settings.autoPlan;
     settings = next;
     meter.applySettings(settings);
-    meter.setVisible(settings.enabled && isChatSurface());
+    meter.setVisible(settings.enabled && requireProvider().isChatSurface());
     if (autoPlanTurnedOn) void detectPlan();
     scheduleRefresh(120);
   });
@@ -403,6 +359,11 @@ function installMutationObserver(): void {
 }
 
 async function main(): Promise<void> {
+  if (!provider) {
+    console.warn('[Context Meter] no provider adapter for', location.hostname);
+    return;
+  }
+
   try {
     settings = await loadSettings();
   } catch {
@@ -411,7 +372,9 @@ async function main(): Promise<void> {
 
   const samples = await loadHardLimitSamples().catch(() => []);
   for (const sample of samples) {
-    if (sample.conversationId) sampledConversations.add(sample.conversationId);
+    if (sample.conversationId) {
+      sampledConversations.add(sampleKey(sample.provider, sample.conversationId));
+    }
   }
 
   document.getElementById('lcm-context-meter')?.remove();
@@ -426,7 +389,7 @@ async function main(): Promise<void> {
     },
   });
 
-  meter.setVisible(settings.enabled && isChatSurface());
+  meter.setVisible(settings.enabled && provider.isChatSurface());
   meter.setLoading();
 
   installSettingsWatcher();

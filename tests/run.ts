@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { countMessage } from '../src/content/counter';
 import {
   detectCompaction,
   extractApiContent,
@@ -7,8 +8,7 @@ import {
   parseAccountPlan,
   parseConversation,
   scanLimitHints,
-} from '../src/content/chatgpt';
-import { countMessage } from '../src/content/counter';
+} from '../src/content/providers/chatgpt/api';
 import { computeUsage } from '../src/content/usage';
 import {
   formatModelLabel,
