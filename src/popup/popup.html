@@ -12,7 +12,7 @@
         <h1>LLM Context Meter</h1>
         <p class="sub">ChatGPT / Claude のコンテキスト使用量（推定）</p>
       </div>
-      <span class="badge" id="version">v0.3.0</span>
+      <span class="badge" id="version">v0.4.0</span>
     </header>
 
     <main>
@@ -20,6 +20,14 @@
         <span>メーターを表示</span>
         <input id="enabled" type="checkbox" />
       </label>
+
+      <section class="group import-group">
+        <h2>エクスポート解析</h2>
+        <p class="hint">
+          ChatGPT / Claude のデータエクスポートをローカルで解析します。APIは使いません。
+        </p>
+        <button id="open-importer" type="button">エクスポートを解析</button>
+      </section>
 
       <div class="provider-tabs" role="tablist" aria-label="サービス">
         <button
@@ -180,7 +188,10 @@
         <div class="samples">
           <div class="samples-head">
             <span>上限到達時に記録した値</span>
-            <button id="samples-refresh" type="button">更新</button>
+            <span class="samples-actions">
+              <button id="samples-refresh" type="button">更新</button>
+              <button id="samples-clear" type="button">全削除</button>
+            </span>
           </div>
           <ul id="sample-list"></ul>
           <p class="hint" id="sample-empty">

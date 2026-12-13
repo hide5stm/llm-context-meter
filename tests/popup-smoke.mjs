@@ -9,6 +9,7 @@ const dom = new JSDOM(html, {
   pretendToBeVisual: true,
 });
 
+let createdTabUrl = '';
 const store = {
   hardLimitSamples: [
     {
@@ -58,6 +59,15 @@ const chromeMock = {
       async set(value) {
         setStore(value);
       },
+      async remove(key) {
+        const keys = Array.isArray(key) ? key : [key];
+        const changes = {};
+        for (const item of keys) {
+          changes[item] = { oldValue: store[item], newValue: undefined };
+          delete store[item];
+        }
+        for (const listener of listeners) listener(changes, 'local');
+      },
     },
     onChanged: {
       addListener(listener) {
@@ -71,6 +81,12 @@ const chromeMock = {
   },
   runtime: {
     getManifest: () => ({ version: '0.1.0' }),
+    getURL: (path) => `chrome-extension://test/${path}`,
+  },
+  tabs: {
+    create: (options) => {
+      createdTabUrl = options.url;
+    },
   },
 };
 
@@ -195,6 +211,21 @@ reset.dispatchEvent(new dom.window.Event('click'));
 await new Promise((resolve) => setTimeout(resolve, 100));
 assert.equal(store.settings.position, null, 'position reset should persist null');
 assert.match(reset.textContent, /リセット/, 'reset button should acknowledge the click');
+
+const importerButton = doc.getElementById('open-importer');
+importerButton.dispatchEvent(new dom.window.Event('click'));
+assert.equal(
+  createdTabUrl,
+  'chrome-extension://test/importer.html',
+  'importer button should open importer.html',
+);
+
+dom.window.confirm = () => true;
+const clearSamples = doc.getElementById('samples-clear');
+clearSamples.dispatchEvent(new dom.window.Event('click'));
+await new Promise((resolve) => setTimeout(resolve, 80));
+assert.equal(store.hardLimitSamples, undefined, 'samples should be removed');
+assert.equal(doc.getElementById('sample-list').children.length, 0, 'sample list should be empty');
 
 console.log('Popup smoke test passed.');
 process.exit(0);

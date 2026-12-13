@@ -25,6 +25,7 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 const enabledEl = byId<HTMLInputElement>('enabled');
+const openImporterEl = byId<HTMLButtonElement>('open-importer');
 
 const planEl = byId<HTMLSelectElement>('plan');
 const autoPlanEl = byId<HTMLInputElement>('auto-plan');
@@ -57,6 +58,7 @@ const samplesTitleEl = byId<HTMLElement>('samples-title');
 const sampleListEl = byId<HTMLUListElement>('sample-list');
 const sampleEmptyEl = byId<HTMLElement>('sample-empty');
 const samplesRefreshEl = byId<HTMLButtonElement>('samples-refresh');
+const samplesClearEl = byId<HTMLButtonElement>('samples-clear');
 
 const resetButton = byId<HTMLButtonElement>('reset-position');
 const versionEl = byId<HTMLElement>('version');
@@ -257,6 +259,11 @@ function persistLive(): void {
   }, 300);
 }
 
+openImporterEl.addEventListener('click', () => {
+  if (!chrome.tabs?.create) return;
+  void chrome.tabs.create({ url: chrome.runtime.getURL('importer.html') });
+});
+
 enabledEl.addEventListener('change', () => void persist());
 planEl.addEventListener('change', () => void persist());
 autoPlanEl.addEventListener('change', () => void persist());
@@ -392,6 +399,18 @@ resetButton.addEventListener('click', () => {
 });
 
 samplesRefreshEl.addEventListener('click', () => void loadSampleList());
+
+samplesClearEl.addEventListener('click', () => {
+  if (!window.confirm('実測サンプルをすべて削除しますか？')) return;
+  void chrome.storage.local.remove(HARD_LIMIT_SAMPLES_KEY).then(() => {
+    samples = [];
+    renderSamples();
+    samplesClearEl.textContent = '削除しました';
+    window.setTimeout(() => {
+      samplesClearEl.textContent = '全削除';
+    }, 1200);
+  });
+});
 
 versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
 

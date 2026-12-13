@@ -4,6 +4,18 @@ import type { MeterState, ProbeField } from '../shared/types';
 
 const HOST_ID = 'lcm-context-meter';
 const RING_SIZE = 54;
+const ALLOWED_PROBE_KEY = /(context|token|limit|compact|truncat|window|max|length|source|model)/i;
+const ALLOWED_ENTRY_KEYS = new Set([
+  'model',
+  'model_slug',
+  'title',
+  'context_window',
+  'max_context_window',
+  'auto_compact_token_limit',
+  'max_tokens',
+  'source',
+  'window_label',
+]);
 const SOFT_RADIUS = 22;
 const HARD_RADIUS = 15.5;
 const SOFT_CIRCUMFERENCE = 2 * Math.PI * SOFT_RADIUS;
@@ -757,11 +769,24 @@ export class Meter {
       probe.entrySlug || 'なし'
     }${probe.error ? ` · ${probe.error}` : ''}`;
 
-    this.renderProbeList(this.probeFields, probe.fields, 30);
-    this.renderProbeList(this.probeHints, probe.hints, 30);
-    this.probeEntry.textContent = probe.entry
-      ? JSON.stringify(probe.entry, null, 2).slice(0, 3000)
-      : '(エントリなし)';
+    this.renderProbeList(
+      this.probeFields,
+      probe.fields.filter((field) => ALLOWED_PROBE_KEY.test(field.key)),
+      30,
+    );
+    this.renderProbeList(
+      this.probeHints,
+      probe.hints.filter((hint) => ALLOWED_PROBE_KEY.test(hint.key)),
+      30,
+    );
+
+    const sanitizedEntry = Object.fromEntries(
+      Object.entries(probe.entry ?? {}).filter(([key]) => ALLOWED_ENTRY_KEYS.has(key)),
+    );
+    this.probeEntry.textContent =
+      Object.keys(sanitizedEntry).length > 0
+        ? JSON.stringify(sanitizedEntry, null, 2).slice(0, 2000)
+        : '(表示可能な項目なし)';
   }
 
   private renderProbeList(
@@ -789,8 +814,17 @@ export class Meter {
     if (!state) return;
 
     const probe = state.probe;
+    const allowedFields = (probe?.fields ?? []).filter((field) =>
+      ALLOWED_PROBE_KEY.test(field.key),
+    );
+    const allowedHints = (probe?.hints ?? []).filter((hint) => ALLOWED_PROBE_KEY.test(hint.key));
+    const sanitizedEntry = Object.fromEntries(
+      Object.entries(probe?.entry ?? {}).filter(([key]) => ALLOWED_ENTRY_KEYS.has(key)),
+    );
+
     const text = [
-      'Context Meter probe',
+      'LLM Context Meter debug',
+      `provider: ${state.provider} (${state.providerLabel})`,
       `model: ${state.model} (${state.modelSlug || '-'})`,
       `used: ${state.used}`,
       `soft: ${state.limit} (${state.softPercent.toFixed(1)}%)`,
@@ -798,16 +832,15 @@ export class Meter {
       `hard source: ${state.hardLimitSource} / ${state.hardLimitLabel}`,
       `compaction: active=${state.compactionActive} detected=${state.compactionDetected}`,
       `hard limit reached: ${state.hardLimitReached}`,
-      `conversation: ${state.conversationId ?? '-'}`,
       '',
       'probe fields:',
-      ...(probe?.fields ?? []).map((field) => `${field.key}=${field.value}`),
+      ...allowedFields.map((field) => `${field.key}=${field.value}`),
       '',
       'limit hints:',
-      ...(probe?.hints ?? []).map((hint) => `${hint.key}=${hint.value}`),
+      ...allowedHints.map((hint) => `${hint.key}=${hint.value}`),
       '',
-      'catalog entry:',
-      probe?.entry ? JSON.stringify(probe.entry, null, 2) : '(none)',
+      'catalog entry (allowlisted):',
+      Object.keys(sanitizedEntry).length > 0 ? JSON.stringify(sanitizedEntry, null, 2) : '(none)',
       '',
       `probe error: ${probe?.error ?? '-'}`,
     ].join('\n');

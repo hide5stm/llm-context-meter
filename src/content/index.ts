@@ -1,5 +1,10 @@
 import type { Plan } from '../shared/limits';
-import { type HardLimitSample, loadHardLimitSamples } from '../shared/samples';
+import {
+  HARD_LIMIT_SAMPLES_KEY,
+  type HardLimitSample,
+  loadHardLimitSamples,
+  sampleConversationKey,
+} from '../shared/samples';
 import {
   ACTIVE_PROVIDER_KEY,
   DEFAULT_SETTINGS,
@@ -10,7 +15,7 @@ import {
   saveSettings,
   watchSettings,
 } from '../shared/settings';
-import type { MeterState, ProbeInfo, ProviderId } from '../shared/types';
+import type { MeterState, ProbeInfo } from '../shared/types';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
 import { Meter } from './meter';
 import { getAdapter } from './providers';
@@ -40,10 +45,6 @@ let lastState: MeterState | null = null;
 const sampledConversations = new Set<string>();
 const apiCache = new Map<string, { data: ProviderConversationData; at: number }>();
 const inFlight = new Map<string, Promise<ProviderConversationData>>();
-
-function sampleKey(providerId: ProviderId, conversationId: string): string {
-  return `${providerId}:${conversationId}`;
-}
 
 function requireProvider(): ProviderAdapter {
   if (!provider) throw new Error(`No provider adapter for ${location.hostname}`);
@@ -99,14 +100,14 @@ function requestProbeRefresh(): void {
 
 async function recordStateSample(state: MeterState, force = false): Promise<void> {
   if (!state.conversationId) return;
-  const key = sampleKey(state.provider, state.conversationId);
+  const key = sampleConversationKey(state.provider, state.conversationId);
   if (!force && sampledConversations.has(key)) return;
 
   sampledConversations.add(key);
   const sample: HardLimitSample = {
     at: Date.now(),
     provider: state.provider,
-    conversationId: state.conversationId,
+    conversationKey: key,
     model: state.model,
     modelSlug: state.modelSlug,
     used: state.used,
@@ -159,7 +160,7 @@ function updateState(
   const softPercent = softLimit > 0 ? (usage.used / softLimit) * 100 : 0;
   const hardPercent = limits.hard && limits.hard > 0 ? (usage.used / limits.hard) * 100 : 0;
   const alreadySampled = conversationId
-    ? sampledConversations.has(sampleKey(adapter.id, conversationId))
+    ? sampledConversations.has(sampleConversationKey(adapter.id, conversationId))
     : false;
   const autoRecord =
     !alreadySampled &&
@@ -374,9 +375,7 @@ async function main(): Promise<void> {
 
   const samples = await loadHardLimitSamples().catch(() => []);
   for (const sample of samples) {
-    if (sample.conversationId) {
-      sampledConversations.add(sampleKey(sample.provider, sample.conversationId));
-    }
+    if (sample.conversationKey) sampledConversations.add(sample.conversationKey);
   }
 
   document.getElementById('lcm-context-meter')?.remove();
@@ -401,6 +400,17 @@ async function main(): Promise<void> {
   installSettingsWatcher();
   installUrlWatcher();
   installMutationObserver();
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes[HARD_LIMIT_SAMPLES_KEY]) return;
+    const next = changes[HARD_LIMIT_SAMPLES_KEY].newValue;
+    if (Array.isArray(next) && next.length > 0) return;
+    sampledConversations.clear();
+    if (lastState) {
+      lastState = { ...lastState, hardLimitReached: false };
+      meter.setState(lastState);
+    }
+  });
 
   // Show a fast DOM-only estimate first; the API payload refines it a moment later.
   updateState(null, '', null);

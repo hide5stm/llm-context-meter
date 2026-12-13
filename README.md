@@ -3,7 +3,7 @@
 [![CI](https://github.com/hide5stm/llm-context-meter/actions/workflows/ci.yml/badge.svg)](https://github.com/hide5stm/llm-context-meter/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ使っているかを、画面右下の2重リングで推定表示する Chrome 拡張です。[AI Toolbox](https://ai-toolbox.co/) の Context Meter に近い体験を、ローカル完結で実装しています。
+ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ使っているかを、画面右下の2重リングで推定表示する Chrome 拡張です。同種の課題を解決する独自実装で、特定製品のコード・画像・説明文は使用していません。
 
 - **ChatGPT / Claude** の2サービスに対応
 - 会話のコンテキスト使用率を**2重リング**で表示
@@ -11,6 +11,7 @@ ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ�
   - 内側: ハードリミット（強制終了の推定）
 - クリックで使用トークン・残量・モデル・内訳・上限プローブ結果を表示
 - 上限到達を自動検知・手動記録し、実測サンプルからハードリミットを設定可能
+- **エクスポート解析（APIなし）**: 公式エクスポートの ZIP / JSON をローカルで解析
 - サービスごとに設定を分離（ChatGPT / Claude タブ）
 - ドラッグで位置を移動、設定はブラウザ内にのみ保存
 - 外部サーバーへの送信なし・API キー不要
@@ -28,6 +29,9 @@ ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ�
 <p align="center">
   <img src="docs/preview-popup.png" alt="ChatGPT の設定画面" width="320" />
   <img src="docs/preview-popup-claude.png" alt="Claude の設定画面" width="320" />
+</p>
+<p align="center">
+  <img src="docs/preview-importer.png" alt="エクスポート解析ページ" width="900" />
 </p>
 
 > モックデータによるプレビューです。実際の会話内容は含まれていません。
@@ -64,11 +68,29 @@ npm run build
 - 「デバッグ / 上限情報」を開くと、モデルカタログや Claude の上限情報を確認・コピーできます。
 - ツールバーの拡張アイコンから設定を開き、ChatGPT / Claude タブを切り替えられます。
 
+### エクスポート解析（APIなし）
+
+非公開APIを使わず、公式のデータエクスポートをローカルで解析できます。
+
+1. **ChatGPT**: Settings → Data controls → Export data からZIPを取得
+2. **Claude**: Settings → Privacy → Export data からZIPを取得
+3. ツールバーの拡張アイコン → **「エクスポートを解析」**
+4. ZIP または `conversations.json` を選択
+5. 会話を選択して解析
+   - ChatGPT: エクスポート内のモデルIDを使用
+   - Claude: エクスポートにモデル情報がないため、モデルを手動選択
+6. 結果はスナップショットです。必要ならレポートとしてローカル保存
+
+- 解析はブラウザ内だけで完結し、ファイルは外部送信されません。
+- レポートは最大50件、タイトルは80文字まで。会話本文・会話ID・生ファイルは保存しません。
+- レポートは個別削除・全削除できます。
+
 ## 設定
 
 | 項目                       | 説明                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------- |
 | メーターを表示             | 拡張全体の ON / OFF                                                                   |
+| エクスポート解析           | 公式ZIP / JSONをローカル解析。レポートは最大50件                                      |
 | ChatGPT / Claude タブ      | サービスごとの設定を切り替え                                                          |
 | 契約プラン                 | ChatGPT の Free / Go / Plus / Business / Pro / Enterprise（自動検出のフォールバック） |
 | プランを自動検出           | ログイン中の ChatGPT プランを API から取得して上限に反映（既定 ON）                   |
@@ -151,6 +173,14 @@ Claude のコンテキスト窓は **プランではなくモデル** で決ま�
 
 ChatGPT / Claude の違いは `src/content/providers/` の Provider Adapter で分離しています。
 
+### エクスポート解析
+
+- ChatGPT は `mapping` / `current_node` から表示中の分岐を復元し、`default_model_slug` からモデルを判定します。tool / system メッセージも含みます。
+- Claude は `chat_messages` を時系列で集計し、`text` / `tool_use` / `tool_result` / 添付の `extracted_content` を対象にします。`thinking` は除外します。
+- Claude のエクスポートにはモデル情報がないため、解析時にモデルを手動選択します。
+- 解析は `Web Worker` 内で行い、ZIP展開・JSON解析・トークナイズをローカル処理します。ネットワークアクセスはありません。
+- 結果は取得時点のスナップショットです。レポートには会話本文・会話ID・生ファイルを保存しません。
+
 詳細パネルの「モデルID」には、API から取得したモデルスラッグ（例: `gpt-6-2-thinking`、`claude-sonnet-5-5`）が表示されます。モデル名やハードリミットが「不明」になる場合の調査に使えます。
 
 そのため表示は **推定値** です。サーバー側の正確なトークン数や保存スレッドの上限は公開されていないため、実際の使用量とは数 %〜10 % 程度ずれることがあります。特に以下は誤差要因になります。
@@ -191,9 +221,11 @@ npm run build       # dist/ にビルド
 npm run watch       # 開発用の watch ビルド
 
 # ビルド後のスモークテスト（jsdom 上で起動して DOM / API 反映を確認）
-npm run test:smoke  # ChatGPT コンテンツスクリプト
-npm run test:claude # Claude コンテンツスクリプト
-npm run test:popup  # 設定画面
+npm run test:smoke    # ChatGPT コンテンツスクリプト
+npm run test:claude   # Claude コンテンツスクリプト
+npm run test:popup    # 設定画面
+npm run test:importer # エクスポート解析ページ
+npm run test:licenses # dist/ のライセンス同梱チェック
 
 # 上記をまとめて実行
 npm run verify
@@ -215,12 +247,14 @@ src/
       index.ts        # hostname → adapter
       chatgpt/
         api.ts        # 会話 API / metadata / モデル検出
+        parse.ts      # 純粋パーサー（APIを使わない）
         catalog.ts    # モデルカタログのプローブ
         dom.ts        # DOM フォールバック
         notices.ts    # 最大長通知
         adapter.ts    # ChatGPT の上限解決
       claude/
-        api.ts        # 組織 / 会話 API / ブランチ復元
+        api.ts        # 組織 / 会話 API
+        parse.ts      # 純粋パーサー（APIを使わない）
         dom.ts        # DOM フォールバック / モデル検出
         notices.ts    # 最大長通知
         adapter.ts    # モデル窓の上限解決
@@ -228,14 +262,21 @@ src/
     counter.ts        # o200k トークナイズ + キャッシュ
     usage.ts          # API と DOM の突き合わせ・内訳
     meter.ts          # 2重リング UI（Shadow DOM）
+  importer/           # エクスポート解析（APIなし）
+    importer.html/css
+    importer.ts       # UI
+    worker.ts         # ZIP/JSON解析・トークナイズ
+    parsers/          # ChatGPT / Claude / ZIP / 上限計算
   popup/              # 設定画面（ChatGPT / Claude タブ）
   background/         # 初期設定の保存
-  shared/             # 型・設定・上限テーブル・実測サンプル
+  shared/             # 型・設定・上限・実測サンプル・レポート
     providers/        # ChatGPT プラン / Claude モデル窓
 tests/                # node で実行するユニットテスト
-scripts/              # テスト実行・zip パッケージング
+scripts/              # テスト実行・ライセンス検査・zip パッケージング
 docs/                 # README 用スクリーンショット
 .github/workflows/    # CI / Release
+PROVENANCE.md         # 実装由来・第三者コードの記録
+THIRD_PARTY_LICENSES.txt
 ```
 
 ### 仕組みの補足
@@ -261,9 +302,13 @@ docs/                 # README 用スクリーンショット
 - Claude のトークン数は o200k による近似で、公式トークナイザではありません。
 - 最大長通知の自動検知は画面の文言に依存します。検知できない場合は手動記録を使ってください。
 - Gemini / Grok には未対応です（Provider Adapter を追加すれば拡張できます）。
-- Chrome ウェブストアでの配布は未対応です（必要なら審査・プライバシーポリシー対応が別途必要）。
+- エクスポート解析は取得時点のスナップショットです。現在の会話のライブ値ではありません。
+- エクスポート解析のレポートは最大50件・タイトル80文字までで、会話本文・会話ID・生ファイルは保存しません。
+- Chrome Web Store での公開は**保留中**です。ライブメーターの内部API依存を外した配布版を用意するまで公開しません（現状は GitHub の Release / 手動読み込みで利用）。
 - 画像・添付のトークン数は固定係数による近似です。
 
 ## ライセンス
 
-MIT
+MIT。全文は [LICENSE](LICENSE) を参照してください。
+
+同梱する第三者コードと全文は [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)、実装の由来は [PROVENANCE.md](PROVENANCE.md) に記録しています。

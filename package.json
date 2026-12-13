@@ -1,6 +1,6 @@
 {
   "name": "llm-context-meter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Chrome extension that visualizes ChatGPT and Claude context window usage with soft (compaction) and hard (force-stop) limit gauges.",
   "license": "MIT",
@@ -37,7 +37,9 @@
     "test:smoke": "node tests/smoke.mjs",
     "test:claude": "node tests/claude-smoke.mjs",
     "test:popup": "node tests/popup-smoke.mjs",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:smoke && npm run test:claude && npm run test:popup",
+    "test:licenses": "node scripts/check-licenses.mjs",
+    "test:importer": "node tests/importer-smoke.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:licenses && npm run test:smoke && npm run test:claude && npm run test:popup && npm run test:importer",
     "package": "npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
@@ -48,6 +50,7 @@
     "typescript": "^5.7.0"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "gpt-tokenizer": "^4.1.2"
   }
 }

@@ -1,50 +1,93 @@
 # プライバシーポリシー / Privacy Policy
 
-最終更新: 2026-12-12
+最終更新: 2026-12-13
 
 ## 日本語
 
 LLM Context Meter（以下「本拡張」）は、ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ使っているかを推定表示する Chrome 拡張です。
 
-### 収集する情報
+本拡張には次の2つの使い方があります。
 
-本拡張は、開発者や第三者のサーバーへ**いかなるデータも送信しません**。以下はすべてブラウザ内で処理されます。
+1. **ライブメーター**: ChatGPT / Claude のページ上で、そのページの同一オリジン API と DOM を使って使用量を推定します。
+2. **エクスポート解析**: ユーザーが公式にエクスポートした ZIP / JSON を選択し、ブラウザ内だけで解析します。**この機能は外部 API を使いません。**
 
-- ChatGPT の会話内容・トークン数（表示のための推定に使用）
-- モデル名・モデルID・プラン情報
-- 上限プローブの結果（モデルカタログや会話 metadata の一部）
-- 設定値（表示位置、上限、しきい値など）
-- 上限到達時に記録した実測サンプル
+### 収集・送信する情報
 
-### ネットワークアクセス
+本拡張は、開発者や第三者のサーバーへ**いかなるデータも送信しません**。解析・集計はすべてブラウザ内で行われます。
 
-本拡張は、ChatGPT のページ上で同一オリジンの内部 API にアクセスします。
+#### ライブメーター（API 版）
 
-ChatGPT:
+- ChatGPT のページ上で、同一オリジンの内部 API にアクセスします。
+  - `GET /api/auth/session`（ログインセッションの確認）
+  - `GET /backend-api/conversation/{id}`（会話とモデル情報の取得）
+  - `GET /backend-api/accounts/check/v4-2023-04-27`（プラン情報の取得）
+  - `GET /backend-api/models`（モデル情報の取得）
+- Claude のページ上で、同一オリジンの内部 API にアクセスします。
+  - `GET /api/organizations`
+  - `GET /api/organizations/{org}/chat_conversations/{id}`
+- これらは `chatgpt.com` / `chat.openai.com` / `claude.ai` に対するリクエストであり、会話データを外部サーバーへ送信するものではありません。
+- ChatGPT のアクセストークンは**メモリ上に最大5分**保持します。`chrome.storage` には保存しません。
+- ログイン中のプラン情報（例: Plus / Pro）を `chrome.storage.local` の `detectedPlan` に保存することがあります。
 
-- `GET /api/auth/session`（ログインセッションの確認）
-- `GET /backend-api/conversation/{id}`（会話とモデル情報の取得）
-- `GET /backend-api/accounts/check/v4-2023-04-27`（プラン情報の取得）
-- `GET /backend-api/models` など（モデルカタログのプローブ）
+#### エクスポート解析（API なし）
 
-Claude:
+- ユーザーが選択した ChatGPT / Claude のエクスポートファイル（ZIP / `conversations.json`）を、拡張機能のページ内と Web Worker 内で読み取ります。
+- ファイルは**外部へ送信されず、サーバーにも保存されません**。
+- 解析結果を「レポート」として保存した場合のみ、以下の項目を `chrome.storage.local` に保存します。
+  - サービス（ChatGPT / Claude）
+  - 会話タイトル（最大80文字）
+  - モデル名 / モデルID
+  - 使用トークン数、ソフト上限、ハード上限
+  - role 別の内訳
+  - メッセージ数、解析日時
+- 会話本文、会話ID、インポートした生ファイルはレポートに保存しません。
+- レポートは最大50件で、個別削除・全削除ができます。
 
-- `GET /api/organizations`（組織IDの取得）
-- `GET /api/organizations/{org}/chat_conversations/{id}`（会話の取得）
+### ローカル保存する情報
 
-これらは `chatgpt.com` / `chat.openai.com` / `claude.ai` に対する同一オリジンのリクエストであり、会話データを外部サーバーへ送信するものではありません。認証には、そのページの既存のログインセッション（Cookie / アクセストークン）を利用します。
+`chrome.storage.local` に保存するもの:
 
-### 保存場所
+- 表示設定（位置、しきい値、上限、補正値など）
+- サービス別の設定（ChatGPT / Claude）
+- `detectedPlan`（ChatGPT のプラン情報）
+- 実測サンプル（最大20件）
+  - サービス、モデル、使用トークン数、上限、内訳、日時
+  - 会話IDは**短い非可逆ハッシュのみ**を保存し、元のIDは保存しません
+  - 会話本文は保存しません
+- インポート解析のレポート（最大50件、上記の項目のみ）
+- 最後に開いたサービスの種類（ポップアップのタブ表示用）
 
-設定と実測サンプルは `chrome.storage.local` に保存されます。ブラウザの拡張機能を削除すると消去されます。クリップボードへのコピーは、ユーザーが「コピー」を押したときだけ実行されます。
+### クリップボード
+
+「コピー」ボタンを押したときだけ、クリップボードへ書き込みます。
+
+- デバッグ情報のコピーは allowlist 方式で、モデル名・モデルID・コンテキスト窓・圧縮状態などに限定します。
+- 会話本文、会話ID、生のモデルカタログ全体はコピーしません。
 
 ### 第三者サービス
 
-本拡張は、解析・広告・トラッキングの第三者サービスを利用していません。
+本拡張は、解析・広告・トラッキングの第三者サービスを利用していません。外部の解析サーバーもありません。
+
+### Chrome Web Store の Limited Use
+
+本拡張は、Chrome Web Store のユーザーデータポリシーに基づき、取得したデータを次の目的にのみ利用します。
+
+- コンテキスト使用量の推定表示
+- ユーザーが選択したエクスポートのローカル解析
+- ユーザーが保存を選んだレポートのローカル表示
+
+データの販売、広告目的の利用、信用力評価、本拡張の機能と無関係な用途への利用は行いません。
+
+### データの削除
+
+- 実測サンプル: ポップアップの「実測サンプル」→「全削除」
+- インポートレポート: エクスポート解析ページの「保存済みレポート」→「全削除」
+- すべての設定・保存データ: 拡張機能を削除、または `chrome.storage.local` をクリア
+- アクセストークン: メモリのみのため、ページを閉じる/再読み込みで消去
 
 ### 免責
 
-本拡張は OpenAI とは関係のない非公式ツールです。ChatGPT / OpenAI によるデータの取り扱いは、OpenAI のプライバシーポリシーに従います。
+本拡張は OpenAI / Anthropic とは関係のない非公式ツールです。ChatGPT / Claude によるデータの取り扱いは、各社の利用規約・プライバシーポリシーに従います。本拡張は、各サービスの非公開 API の利用や自動データ抽出を推奨するものではありません。エクスポート解析は、ユーザーが公式に取得したデータをローカルで処理する方式です。
 
 ### お問い合わせ
 
@@ -54,4 +97,9 @@ GitHub の Issues からお願いします: https://github.com/hide5stm/llm-cont
 
 ## English summary
 
-LLM Context Meter does **not** collect or transmit data to the developer or any third party. All processing happens locally in the browser. The extension reads ChatGPT and Claude conversation data through each site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`), and stores settings and local samples in `chrome.storage.local`. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks the copy button. This is an unofficial extension and is not affiliated with OpenAI or Anthropic.
+LLM Context Meter has two modes:
+
+1. **Live meter** (API build): reads the current ChatGPT / Claude conversation through the site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`). The ChatGPT access token is kept in memory for up to 5 minutes and is never persisted.
+2. **Export Analyzer** (no API): the user selects an official ChatGPT / Claude export (ZIP or `conversations.json`). The file is processed locally in the extension page and a Web Worker, and is never uploaded.
+
+The extension does **not** collect or transmit data to the developer or any third party. Settings, a detected plan flag, up to 20 hard-limit samples (with a short non-reversible conversation hash, no raw ID or conversation text), and up to 50 locally saved reports (provider, title up to 80 characters, model, token counts, limits, breakdown, message count, date; no conversation text or ID) are stored in `chrome.storage.local`. Reports and samples can be deleted from the UI. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks a copy button, and debug copies are allowlisted. This is an unofficial extension and is not affiliated with OpenAI or Anthropic. Use is subject to the respective service terms.
