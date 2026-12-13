@@ -17,8 +17,12 @@ async function exists(p) {
 async function copyStatic() {
   await mkdir(outdir, { recursive: true });
   await cp('manifest.json', path.join(outdir, 'manifest.json'));
+  await cp('LICENSE', path.join(outdir, 'LICENSE'));
+  await cp('THIRD_PARTY_LICENSES.txt', path.join(outdir, 'THIRD_PARTY_LICENSES.txt'));
   await cp('src/popup/popup.html', path.join(outdir, 'popup.html'));
   await cp('src/popup/popup.css', path.join(outdir, 'popup.css'));
+  await cp('src/importer/importer.html', path.join(outdir, 'importer.html'));
+  await cp('src/importer/importer.css', path.join(outdir, 'importer.css'));
   if (await exists('icons')) {
     await cp('icons', path.join(outdir, 'icons'), { recursive: true });
   }
@@ -29,6 +33,8 @@ const options = {
     content: 'src/content/index.ts',
     background: 'src/background/index.ts',
     popup: 'src/popup/popup.ts',
+    importer: 'src/importer/importer.ts',
+    'importer-worker': 'src/importer/worker.ts',
   },
   bundle: true,
   outdir,
@@ -37,7 +43,7 @@ const options = {
   target: ['chrome114'],
   sourcemap: watch ? 'inline' : false,
   minify: !watch,
-  legalComments: 'none',
+  legalComments: 'eof',
   logLevel: 'info',
 };
 

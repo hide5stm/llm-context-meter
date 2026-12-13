@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LLM Context Meter — Export Analyzer</title>
+    <link rel="stylesheet" href="importer.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div>
+        <h1>LLM Context Meter</h1>
+        <p class="sub">Export Analyzer — ChatGPT / Claude</p>
+      </div>
+      <span class="badge local">ローカル解析</span>
+    </header>
+
+    <main class="layout">
+      <section class="panel">
+        <h2>1. エクスポートを選択</h2>
+        <div id="dropzone" class="dropzone">
+          <input
+            id="file-input"
+            type="file"
+            accept=".zip,.json,application/zip,application/json"
+            hidden
+          />
+          <button id="choose-file" type="button">ファイルを選択</button>
+          <p class="hint">
+            ChatGPT / Claude のデータエクスポートZIP、または conversations.json
+          </p>
+        </div>
+        <p id="status" class="status" role="status"></p>
+        <p id="file-meta" class="hint"></p>
+        <div id="provider-badge" class="badge provider" hidden></div>
+
+        <h2>2. 会話を選択</h2>
+        <div id="conversation-list" class="list"></div>
+        <p id="conversation-empty" class="hint">
+          ファイルを読み込むと会話一覧が表示されます。
+        </p>
+      </section>
+
+      <section class="panel">
+        <h2>3. 解析</h2>
+        <p class="hint">
+          上限・プラン・補正値は拡張の設定（ツールバーのアイコン）を使用します。
+        </p>
+
+        <label id="chatgpt-model-row" class="field" hidden>
+          <span class="field-label">モデルID（任意）</span>
+          <input id="chatgpt-model" type="text" placeholder="例: gpt-6-2-thinking" />
+        </label>
+
+        <div id="claude-model-row" class="field" hidden>
+          <label class="field-label" for="claude-model">モデル（必須）</label>
+          <select id="claude-model">
+            <option value="">モデルを選択</option>
+            <option value="claude-opus-5-5">Claude Opus 5.5（1M）</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5（1M）</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5（1M）</option>
+            <option value="claude-opus-4-6">Claude Opus 4.6（500K）</option>
+            <option value="claude-sonnet-4-6">Claude Sonnet 4.6（500K）</option>
+            <option value="claude-opus-4-5">Claude Opus 4.5（200K）</option>
+            <option value="claude-sonnet-4-5">Claude Sonnet 4.5（200K）</option>
+            <option value="claude-haiku-4-5">Claude Haiku 4.5（200K）</option>
+            <option value="custom">カスタム窓</option>
+          </select>
+        </div>
+
+        <label id="claude-window-row" class="field" hidden>
+          <span class="field-label">モデル窓（tokens）</span>
+          <input id="claude-window" type="number" min="1" step="1000" placeholder="例: 1000000" />
+        </label>
+
+        <button id="analyze-button" type="button" disabled>選択した会話を解析</button>
+
+        <div id="analysis" class="analysis" hidden>
+          <div class="analysis-head">
+            <div>
+              <h3 id="analysis-title">—</h3>
+              <p id="analysis-meta" class="hint">—</p>
+            </div>
+            <span id="analysis-provider" class="badge provider">—</span>
+          </div>
+
+          <div class="metrics">
+            <div><span>使用</span><strong id="analysis-used">—</strong></div>
+            <div><span>圧縮開始</span><strong id="analysis-soft">—</strong></div>
+            <div><span>ハード</span><strong id="analysis-hard">—</strong></div>
+            <div><span>割合</span><strong id="analysis-percent">—</strong></div>
+          </div>
+
+          <div class="bar"><div id="analysis-percent-bar" class="bar-fill"></div></div>
+          <div id="analysis-breakdown" class="breakdown"></div>
+          <div id="analysis-warnings" class="warnings"></div>
+
+          <div class="actions">
+            <button id="save-report" type="button">レポートを保存</button>
+            <button id="copy-json" type="button">JSONをコピー</button>
+            <button id="copy-markdown" type="button">Markdownをコピー</button>
+          </div>
+        </div>
+        <p id="analysis-empty" class="hint">会話を選択して「解析」を押してください。</p>
+      </section>
+    </main>
+
+    <section class="panel reports">
+      <div class="reports-head">
+        <h2>保存済みレポート</h2>
+        <button id="clear-reports" type="button">全削除</button>
+      </div>
+      <div id="reports-list" class="reports-list"></div>
+      <p id="reports-empty" class="hint">保存済みレポートはありません。</p>
+    </section>
+
+    <footer class="foot">
+      <p>※ エクスポートは取得時点のスナップショットです。現在の会話のライブ値ではありません。</p>
+      <p>※ ファイルはこのページ内だけで処理され、外部へ送信されません。</p>
+    </footer>
+
+    <script src="importer.js" defer></script>
+  </body>
+</html>

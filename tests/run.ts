@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { strToU8, zipSync } from 'fflate';
 import { countMessage } from '../src/content/counter';
 import {
   detectCompaction,
@@ -11,6 +12,16 @@ import {
 } from '../src/content/providers/chatgpt/api';
 import { parseClaudeConversation } from '../src/content/providers/claude/api';
 import { computeUsage } from '../src/content/usage';
+import { analyzeImportedConversation } from '../src/importer/parsers/analyze';
+import {
+  extractChatGptConversations,
+  looksLikeChatGptExport,
+} from '../src/importer/parsers/chatgpt-export';
+import {
+  extractClaudeConversations,
+  looksLikeClaudeExport,
+} from '../src/importer/parsers/claude-export';
+import { readExportBuffer } from '../src/importer/parsers/zip';
 import {
   formatModelLabel,
   looksLikeReasoningModel,
@@ -421,6 +432,118 @@ function testClaudeParser(): void {
   assert.equal(parseClaudeConversation(compacted).compactionDetected, true);
 }
 
+function testImportExports(): void {
+  const chatgptExport = [
+    {
+      conversation_id: 'chatgpt-1',
+      title: 'ChatGPT export test',
+      create_time: 1700000000,
+      update_time: 1700000100,
+      current_node: 'a1',
+      default_model_slug: 'gpt-6-2-thinking',
+      mapping: {
+        u1: {
+          id: 'u1',
+          parent: null,
+          message: {
+            author: { role: 'user' },
+            content: { content_type: 'text', parts: ['Hello'] },
+          },
+        },
+        a1: {
+          id: 'a1',
+          parent: 'u1',
+          message: {
+            author: { role: 'assistant' },
+            content: { content_type: 'text', parts: ['Hi there'] },
+          },
+        },
+      },
+    },
+  ];
+
+  assert.equal(looksLikeChatGptExport(chatgptExport), true);
+  const chatGptConversations = extractChatGptConversations(chatgptExport);
+  assert.equal(chatGptConversations.length, 1);
+  assert.equal(chatGptConversations[0]?.modelSlug, 'gpt-6-2-thinking');
+  assert.equal(chatGptConversations[0]?.messages.length, 2);
+
+  const claudeExport = [
+    {
+      uuid: 'claude-1',
+      name: 'Claude export test',
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:01:00.000Z',
+      chat_messages: [
+        { uuid: 'h1', sender: 'human', text: 'Hello' },
+        {
+          uuid: 'a1',
+          sender: 'assistant',
+          content: [{ type: 'text', text: 'Hi there' }],
+        },
+      ],
+    },
+  ];
+
+  assert.equal(looksLikeClaudeExport(claudeExport), true);
+  const claudeConversations = extractClaudeConversations(claudeExport);
+  assert.equal(claudeConversations.length, 1);
+  assert.equal(claudeConversations[0]?.messages.length, 2);
+  assert.equal(claudeConversations[0]?.modelSlug, '');
+
+  const zipped = zipSync({
+    'conversations.json': strToU8(JSON.stringify(chatgptExport)),
+  });
+  const zipBuffer = zipped.buffer.slice(
+    zipped.byteOffset,
+    zipped.byteOffset + zipped.byteLength,
+  ) as ArrayBuffer;
+  const loaded = readExportBuffer('export.zip', zipBuffer);
+  assert.equal(looksLikeChatGptExport(loaded.payload), true);
+
+  const settings = normalizeSettings({
+    version: 2,
+    providers: {
+      chatgpt: {
+        plan: 'plus',
+        autoPlan: true,
+        limitMode: 'auto',
+        limitOverride: null,
+        hardLimitMode: 'auto',
+        hardLimitOverride: null,
+      },
+      claude: {
+        softReservePercent: 95,
+        hardLimitMode: 'model',
+        hardLimitOverride: null,
+        modelWindowOverride: null,
+      },
+    },
+    warnThreshold: 70,
+    dangerThreshold: 95,
+    overheadTokens: 0,
+    position: null,
+  });
+
+  const chatAnalysis = analyzeImportedConversation(
+    chatGptConversations[0]!,
+    { conversationId: 'chatgpt-1', provider: 'chatgpt' },
+    settings,
+  );
+  assert.equal(chatAnalysis.provider, 'chatgpt');
+  assert.equal(chatAnalysis.softLimit, 256_000);
+  assert.ok(chatAnalysis.used > 0);
+
+  const claudeAnalysis = analyzeImportedConversation(
+    claudeConversations[0]!,
+    { conversationId: 'claude-1', provider: 'claude', modelSlug: 'claude-opus-5-5' },
+    settings,
+  );
+  assert.equal(claudeAnalysis.hardLimit, 1_000_000);
+  assert.equal(claudeAnalysis.softLimit, 950_000);
+  assert.ok(claudeAnalysis.used > 0);
+}
+
 function testSettingsMigration(): void {
   const migrated = normalizeSettings({
     version: 1,
@@ -465,5 +588,6 @@ testPlanDetection();
 testLimits();
 testClaudeWindows();
 testClaudeParser();
+testImportExports();
 testSettingsMigration();
 console.log('All tests passed.');

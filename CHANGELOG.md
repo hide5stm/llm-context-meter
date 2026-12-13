@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- **Export Analyzer** (API-free): a dedicated `importer.html` page that analyzes official ChatGPT / Claude data exports locally.
+  - Reads a ZIP (`conversations.json` via `fflate`) or a standalone `conversations.json`.
+  - ChatGPT: restores the active branch from `mapping` / `current_node` and uses `default_model_slug`.
+  - Claude: aggregates `chat_messages` (text, tool use/result, attachment `extracted_content`) and asks the user to pick the model.
+  - Runs parsing, ZIP extraction, and tokenization in a Web Worker; no network requests.
+  - Saves up to 50 local reports (title up to 80 characters, no conversation text, ID, or raw file).
+  - Copy a report as JSON or Markdown; delete individual reports or all reports.
+- "エクスポートを解析" button in the popup.
+- `THIRD_PARTY_LICENSES.txt` with full MIT texts for gpt-tokenizer, tiktoken, and fflate; licenses are copied into the built package and checked in CI.
+- `PROVENANCE.md` describing the implementation's origin and third-party code.
+- Unit tests for the ChatGPT/Claude export parsers, ZIP handling, and limit analysis; importer UI smoke test.
+
+### Changed
+
+- Split the pure ChatGPT / Claude conversation parsers into `parse.ts` so the importer bundles contain no private API endpoints or token handling.
+- Removed the Codex model-catalog probe endpoint (`/backend-api/codex/models`); only `/backend-api/models` is queried.
+- Hard-limit samples now store a short non-reversible conversation hash instead of the raw conversation ID.
+- Debug copy is allowlisted to model/context/compaction fields; raw conversation payloads and catalog entries are no longer copied.
+- The popup can now delete all hard-limit samples.
+- Build keeps license comments (`legalComments: 'eof'`) and bundles license files.
+- README, privacy policy, and package metadata updated for the import workflow and the deferred store release.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
