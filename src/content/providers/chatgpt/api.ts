@@ -156,6 +156,21 @@ export function countDomMessages(): number {
   return count;
 }
 
+/** Count assistant messages only, without extracting their text. */
+export function countDomAssistantMessages(): number {
+  const root = document.querySelector('main') ?? document.body;
+  if (!root) return 0;
+
+  let count = 0;
+  for (const node of root.querySelectorAll<HTMLElement>('[data-message-author-role]')) {
+    if (node.parentElement?.closest('[data-message-author-role]')) continue;
+    if (normalizeRole(node.getAttribute('data-message-author-role') ?? undefined) === 'assistant') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function getDomMessages(): ConversationMessage[] {
   const root = document.querySelector('main') ?? document.body;
   if (!root) return [];

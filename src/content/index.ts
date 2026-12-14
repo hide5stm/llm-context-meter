@@ -1,4 +1,4 @@
-import type { Plan } from '../shared/limits';
+import { isPlan, type Plan } from '../shared/limits';
 import {
   HARD_LIMIT_SAMPLES_KEY,
   type HardLimitSample,
@@ -16,31 +16,58 @@ import {
   watchSettings,
 } from '../shared/settings';
 import type { MeterState, ProbeInfo } from '../shared/types';
+import { addScrollDistance, canUseApi, isRateLimitMessage } from './api-budget';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
 import { Meter } from './meter';
 import { getAdapter } from './providers';
 import type { ProviderAdapter, ProviderConversationData } from './providers/types';
 import { computeUsage } from './usage';
 
-const API_TTL_MS = 2500;
-const REFRESH_DEBOUNCE_MS = 350;
-const STREAMING_REFRESH_MS = 1200;
+/** Cached conversation payloads are reused for a while to avoid duplicate calls. */
+const API_CACHE_TTL_MS = 60_000;
+/** DOM-only re-render coalescing. This never calls the network. */
+const DOM_REFRESH_DEBOUNCE_MS = 250;
+/** After an answer stops streaming, wait for the payload to settle before one fetch. */
+const RESPONSE_SETTLE_MS = 1500;
+const RESPONSE_API_MIN_INTERVAL_MS = 10_000;
+const SCROLL_API_MIN_INTERVAL_MS = 30_000;
+const MANUAL_API_MIN_INTERVAL_MS = 3_000;
+/** Stop calling the API entirely after an HTTP 429. */
+const RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
+/** Do not treat messages that appear during initial page rendering as new answers. */
+const INITIAL_ACTIVITY_GRACE_MS = 8_000;
+const CONVERSATION_ACTIVITY_GRACE_MS = 4_000;
+
+type ApiReason = 'manual' | 'response' | 'scroll';
 
 const provider = getAdapter(location.hostname);
 
 let settings: Settings;
 let meter: Meter;
-let refreshTimer: number | null = null;
+let domRefreshTimer: number | null = null;
+let responseTimer: number | null = null;
 let refreshSeq = 0;
 let lastHref = location.href;
 let detectedPlan: Plan | null = null;
 let savedDetectedPlan: Plan | null = null;
-let wasStreaming = false;
-let forceNextRefresh = false;
 let lastProbe: ProbeInfo | null = null;
 let lastProbeKey = '';
-let probeForce = false;
 let lastState: MeterState | null = null;
+
+let lastApiAt = 0;
+let lastApiConversationId: string | null = null;
+let apiBlockedUntil = 0;
+let lastApiError = '';
+let planDetectionAttempted = false;
+
+let activityConversationId: string | null | undefined;
+let activityInitialized = false;
+let activityGraceUntil = 0;
+let lastAssistantCount = 0;
+let wasStreaming = false;
+
+let scrollAccumulated = 0;
+let scrollPositions = new WeakMap<EventTarget, number>();
 
 const sampledConversations = new Set<string>();
 const apiCache = new Map<string, { data: ProviderConversationData; at: number }>();
@@ -56,7 +83,7 @@ function getConversationData(
   force: boolean,
 ): Promise<ProviderConversationData> {
   const cached = apiCache.get(conversationId);
-  if (!force && cached && Date.now() - cached.at < API_TTL_MS) {
+  if (!force && cached && Date.now() - cached.at < API_CACHE_TTL_MS) {
     return Promise.resolve(cached.data);
   }
 
@@ -77,25 +104,38 @@ function getConversationData(
   return promise;
 }
 
-function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS): void {
-  if (refreshTimer !== null) return;
-  refreshTimer = window.setTimeout(() => {
-    refreshTimer = null;
-    void refresh();
+function scheduleDomRefresh(delay = DOM_REFRESH_DEBOUNCE_MS): void {
+  if (domRefreshTimer !== null) return;
+  domRefreshTimer = window.setTimeout(() => {
+    domRefreshTimer = null;
+    renderFromCache();
   }, delay);
 }
 
-function requestImmediateRefresh(): void {
-  if (refreshTimer !== null) {
-    window.clearTimeout(refreshTimer);
-    refreshTimer = null;
+function renderSoon(): void {
+  if (domRefreshTimer !== null) {
+    window.clearTimeout(domRefreshTimer);
+    domRefreshTimer = null;
   }
-  scheduleRefresh(0);
+  scheduleDomRefresh(0);
+}
+
+function scheduleResponseApiCheck(): void {
+  if (responseTimer !== null) window.clearTimeout(responseTimer);
+  responseTimer = window.setTimeout(() => {
+    responseTimer = null;
+    if (requireProvider().isStreaming()) return;
+    void refreshFromApi('response', true);
+  }, RESPONSE_SETTLE_MS);
+}
+
+function requestManualRefresh(): void {
+  renderSoon();
+  void refreshFromApi('manual', true);
 }
 
 function requestProbeRefresh(): void {
-  probeForce = true;
-  requestImmediateRefresh();
+  void refreshProbe();
 }
 
 async function recordStateSample(state: MeterState, force = false): Promise<void> {
@@ -128,6 +168,44 @@ async function recordStateSample(state: MeterState, force = false): Promise<void
     lastState = { ...lastState, hardLimitReached: true };
     meter.setState(lastState);
   }
+}
+
+function trackActivity(
+  conversationId: string | null,
+  streaming: boolean,
+  assistantCount: number,
+): void {
+  if (conversationId !== activityConversationId) {
+    const initial = !activityInitialized;
+    activityInitialized = true;
+    activityConversationId = conversationId;
+    lastAssistantCount = assistantCount;
+    wasStreaming = streaming;
+    activityGraceUntil =
+      Date.now() + (initial ? INITIAL_ACTIVITY_GRACE_MS : CONVERSATION_ACTIVITY_GRACE_MS);
+    scrollAccumulated = 0;
+    scrollPositions = new WeakMap<EventTarget, number>();
+    return;
+  }
+
+  // The first seconds of a page/conversation include layout, lazy rendering,
+  // and virtualized lists. Do not mistake those for a new answer. A stream we
+  // actually observed finishing is still a real new answer.
+  if (Date.now() < activityGraceUntil) {
+    if (!streaming && wasStreaming) scheduleResponseApiCheck();
+    if (assistantCount > lastAssistantCount) lastAssistantCount = assistantCount;
+    wasStreaming = streaming;
+    return;
+  }
+
+  if (!streaming) {
+    if (wasStreaming || assistantCount > lastAssistantCount) {
+      scheduleResponseApiCheck();
+    }
+    lastAssistantCount = assistantCount;
+  }
+
+  wasStreaming = streaming;
 }
 
 function updateState(
@@ -200,72 +278,68 @@ function updateState(
 
   if (autoRecord) void recordStateSample(state);
 
-  if (wasStreaming && !streaming) {
-    // The stream just finished: force a fresh API payload so hidden tool /
-    // system tokens from the completed turn are included.
-    forceNextRefresh = true;
-    scheduleRefresh(900);
-  }
-  wasStreaming = streaming;
-
-  if (streaming) scheduleRefresh(STREAMING_REFRESH_MS);
+  const assistantCount = conversationId ? adapter.countDomAssistantMessages() : 0;
+  trackActivity(conversationId, streaming, assistantCount);
 }
 
-async function refineProbe(
-  apiData: ProviderConversationData | null,
-  error: string,
-  seq: number,
-  force: boolean,
-): Promise<void> {
+function renderFromCache(): void {
   const adapter = requireProvider();
+  const conversationId = adapter.getConversationId();
+  const cached = conversationId ? (apiCache.get(conversationId)?.data ?? null) : null;
   const domModel = adapter.getModelInfo();
-  const model = adapter.resolveModel(apiData, domModel);
+  const model = adapter.resolveModel(cached, domModel);
   const key = `${model.slug}|${model.hints}`;
-
-  if (!force && lastProbe && lastProbeKey === key) {
-    const updated = { ...lastProbe, hints: apiData?.limitHints ?? lastProbe.hints };
-    if (seq !== refreshSeq) return;
-    lastProbe = updated;
-    updateState(apiData, error, updated);
-    return;
-  }
-
-  let probe: ProbeInfo | null;
-  try {
-    probe = await adapter.fetchProbe(model, apiData, force);
-  } catch {
-    return;
-  }
-
-  if (seq !== refreshSeq) return;
-  lastProbe = probe;
-  lastProbeKey = key;
-  updateState(apiData, error, probe);
+  const probe = lastProbe && lastProbeKey === key ? lastProbe : null;
+  updateState(cached, lastApiError, probe);
 }
 
-async function refresh(force = false): Promise<void> {
+async function refreshFromApi(reason: ApiReason, force: boolean): Promise<void> {
   const adapter = requireProvider();
   if (!settings.enabled || !adapter.isChatSurface()) {
     meter.setVisible(false);
     return;
   }
 
-  const seq = ++refreshSeq;
-  const shouldForce = force || forceNextRefresh;
-  forceNextRefresh = false;
-  const forceProbeNow = probeForce;
-  probeForce = false;
-
   const conversationId = adapter.getConversationId();
+  if (!conversationId) {
+    renderSoon();
+    return;
+  }
+
+  if (lastApiConversationId !== conversationId) {
+    lastApiConversationId = conversationId;
+    lastApiAt = 0;
+    lastApiError = '';
+  }
+
+  const minInterval =
+    reason === 'manual'
+      ? MANUAL_API_MIN_INTERVAL_MS
+      : reason === 'response'
+        ? RESPONSE_API_MIN_INTERVAL_MS
+        : SCROLL_API_MIN_INTERVAL_MS;
+
+  if (!canUseApi(Date.now(), lastApiAt, minInterval, apiBlockedUntil)) {
+    renderSoon();
+    return;
+  }
+
+  lastApiAt = Date.now();
+  const seq = ++refreshSeq;
   let apiData: ProviderConversationData | null = null;
   let error = '';
 
-  if (conversationId) {
-    try {
-      apiData = await getConversationData(conversationId, shouldForce);
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+  try {
+    apiData = await getConversationData(conversationId, force);
+    lastApiError = '';
+    apiBlockedUntil = 0;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+    if (isRateLimitMessage(error)) {
+      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      error += `（${Math.ceil(RATE_LIMIT_COOLDOWN_MS / 60_000)}分間はAPI取得を停止します）`;
     }
+    lastApiError = error;
   }
 
   if (seq !== refreshSeq) return;
@@ -273,22 +347,61 @@ async function refresh(force = false): Promise<void> {
   const domModel = adapter.getModelInfo();
   const model = adapter.resolveModel(apiData, domModel);
   const key = `${model.slug}|${model.hints}`;
-  const cachedProbe = lastProbe && lastProbeKey === key ? lastProbe : null;
+  const probe = lastProbe && lastProbeKey === key ? lastProbe : null;
+  updateState(apiData, error, probe);
 
-  updateState(apiData, error, cachedProbe);
-  void refineProbe(apiData, error, seq, forceProbeNow);
+  // Detect the plan only while it has never been cached, and only after a
+  // successful conversation fetch. The result is persisted for later pages.
+  if (!error && settings.providers.chatgpt.autoPlan && detectedPlan === null) {
+    void detectPlan();
+  }
+}
+
+async function refreshProbe(): Promise<void> {
+  const adapter = requireProvider();
+  if (Date.now() < apiBlockedUntil) {
+    renderSoon();
+    return;
+  }
+
+  const conversationId = adapter.getConversationId();
+  const apiData = conversationId ? (apiCache.get(conversationId)?.data ?? null) : null;
+  const model = adapter.resolveModel(apiData, adapter.getModelInfo());
+  const key = `${model.slug}|${model.hints}`;
+  const previousProbe = lastProbe && lastProbeKey === key ? lastProbe : null;
+
+  try {
+    const probe = await adapter.fetchProbe(model, apiData, true);
+    if (adapter.getConversationId() !== conversationId) return;
+    if (probe?.error && isRateLimitMessage(probe.error)) {
+      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    }
+    lastProbe = probe;
+    lastProbeKey = key;
+    updateState(apiData, lastApiError, probe);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (isRateLimitMessage(message)) {
+      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    }
+    lastApiError = message;
+    updateState(apiData, message, previousProbe);
+  }
 }
 
 async function detectPlan(): Promise<void> {
   const adapter = requireProvider();
   if (!adapter.detectPlan || !settings.providers.chatgpt.autoPlan) return;
+  if (Date.now() < apiBlockedUntil || planDetectionAttempted) return;
+  planDetectionAttempted = true;
+
   try {
     const plan = await adapter.detectPlan();
     if (!plan) return;
 
     if (plan !== detectedPlan) {
       detectedPlan = plan;
-      scheduleRefresh(0);
+      scheduleDomRefresh(0);
     }
     if (plan !== savedDetectedPlan) {
       savedDetectedPlan = plan;
@@ -296,7 +409,11 @@ async function detectPlan(): Promise<void> {
         // The popup hint is optional; ignore storage failures.
       });
     }
-  } catch {
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (isRateLimitMessage(message)) {
+      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    }
     // Best effort: the configured fallback plan is used when detection fails.
   }
 }
@@ -315,8 +432,11 @@ function installSettingsWatcher(): void {
     settings = next;
     meter.applySettings(settings);
     meter.setVisible(settings.enabled && requireProvider().isChatSurface());
-    if (autoPlanTurnedOn) void detectPlan();
-    scheduleRefresh(120);
+    if (autoPlanTurnedOn) {
+      planDetectionAttempted = false;
+      void detectPlan();
+    }
+    scheduleDomRefresh(120);
   });
 }
 
@@ -325,7 +445,24 @@ function installUrlWatcher(): void {
     if (location.href === lastHref) return;
     lastHref = location.href;
     apiCache.clear();
-    scheduleRefresh(120);
+    refreshSeq += 1;
+    lastApiAt = 0;
+    lastApiConversationId = null;
+    lastApiError = '';
+    lastProbe = null;
+    lastProbeKey = '';
+    activityConversationId = undefined;
+    activityInitialized = true;
+    lastAssistantCount = 0;
+    wasStreaming = false;
+    activityGraceUntil = Date.now() + CONVERSATION_ACTIVITY_GRACE_MS;
+    scrollAccumulated = 0;
+    scrollPositions = new WeakMap<EventTarget, number>();
+    if (responseTimer !== null) {
+      window.clearTimeout(responseTimer);
+      responseTimer = null;
+    }
+    scheduleDomRefresh(120);
   };
 
   // Overriding pushState only affects the isolated world, so a light interval
@@ -340,7 +477,7 @@ function installMutationObserver(): void {
 
     const hasMain = Boolean(document.querySelector('main'));
     if (!hasMain) {
-      scheduleRefresh();
+      scheduleDomRefresh();
       return;
     }
 
@@ -348,7 +485,9 @@ function installMutationObserver(): void {
       const target = record.target;
       const element = target instanceof Element ? target : target.parentElement;
       if (element?.closest('main')) {
-        scheduleRefresh();
+        // Only re-render from the DOM/cache. Network access is triggered by a
+        // completed answer, significant scrolling, or an explicit refresh.
+        scheduleDomRefresh();
         return;
       }
     }
@@ -359,6 +498,44 @@ function installMutationObserver(): void {
     subtree: true,
     characterData: true,
   });
+}
+
+function handleScroll(event: Event): void {
+  if (!settings.enabled || !provider?.isChatSurface()) return;
+  if (Date.now() < activityGraceUntil || provider.isStreaming()) return;
+
+  const target = event.target;
+  if (!target) return;
+  const main = document.querySelector('main');
+  if (!main) return;
+  let next = 0;
+
+  if (
+    target instanceof Element &&
+    target !== document.documentElement &&
+    target !== document.body
+  ) {
+    // Accept both inner transcript scrollers and an outer container that wraps main.
+    if (!main.contains(target) && !target.contains(main)) return;
+    next = (target as HTMLElement).scrollTop;
+  } else {
+    next = window.scrollY;
+  }
+
+  const previous = scrollPositions.get(target) ?? next;
+  scrollPositions.set(target, next);
+
+  const budget = addScrollDistance(scrollAccumulated, next - previous);
+  scrollAccumulated = budget.accumulatedPx;
+  if (!budget.trigger) return;
+
+  // About 100 lines of scrolling counts as meaningful activity; fetch once.
+  void refreshFromApi('scroll', false);
+}
+
+function installScrollWatcher(): void {
+  // Capture scroll events from inner conversation containers as well as window.
+  document.addEventListener('scroll', handleScroll, true);
 }
 
 async function main(): Promise<void> {
@@ -373,6 +550,16 @@ async function main(): Promise<void> {
     settings = DEFAULT_SETTINGS;
   }
 
+  try {
+    const storedPlan = await chrome.storage.local.get(DETECTED_PLAN_KEY);
+    const value = storedPlan[DETECTED_PLAN_KEY];
+    detectedPlan = isPlan(value) ? value : null;
+    savedDetectedPlan = detectedPlan;
+  } catch {
+    detectedPlan = null;
+    savedDetectedPlan = null;
+  }
+
   const samples = await loadHardLimitSamples().catch(() => []);
   for (const sample of samples) {
     if (sample.conversationKey) sampledConversations.add(sample.conversationKey);
@@ -383,7 +570,7 @@ async function main(): Promise<void> {
   meter = new Meter({
     initialSettings: settings,
     onPositionSave: handlePositionSave,
-    onRefresh: requestImmediateRefresh,
+    onRefresh: requestManualRefresh,
     onProbeRefresh: requestProbeRefresh,
     onRecordSample: () => {
       if (lastState) void recordStateSample(lastState, true);
@@ -400,6 +587,7 @@ async function main(): Promise<void> {
   installSettingsWatcher();
   installUrlWatcher();
   installMutationObserver();
+  installScrollWatcher();
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local' || !changes[HARD_LIMIT_SAMPLES_KEY]) return;
@@ -412,10 +600,10 @@ async function main(): Promise<void> {
     }
   });
 
-  // Show a fast DOM-only estimate first; the API payload refines it a moment later.
-  updateState(null, '', null);
-  void detectPlan();
-  await refresh(true);
+  // Show a DOM-only estimate immediately. No API request is made until a new
+  // answer finishes, the user scrolls about 100 lines, or the user asks for a
+  // manual refresh.
+  renderFromCache();
 }
 
 void main().catch((error) => {

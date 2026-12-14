@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.1] - 2026-12-14
+
+### Fixed
+
+- Reduced live API traffic to avoid HTTP 429 rate limits.
+  - Opening a conversation now shows a DOM-only estimate and makes no API request.
+  - The conversation API is fetched once after a new answer settles, after about 100 lines (≈2,400px) of scrolling, or on manual refresh.
+  - Streaming text no longer triggers API refreshes; DOM mutations only re-render the estimate.
+  - DOM changes no longer trigger network requests.
+  - Conversation responses are cached for 60 seconds, and automatic calls have cooldowns (10s after an answer, 30s after scrolling).
+  - After an HTTP 429 response, API access is paused for 5 minutes and the error is shown.
+  - Plan detection runs only once after the first successful fetch and the result is reused. The model catalog is now fetched only when "再取得" is pressed.
+- Added `countDomAssistantMessages()` to both providers for cheap new-answer detection.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

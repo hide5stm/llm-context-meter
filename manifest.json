@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LLM Context Meter",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "ChatGPT と Claude の会話がコンテキストウィンドウをどれだけ使っているかを推定して表示します。",
   "homepage_url": "https://github.com/hide5stm/llm-context-meter",
   "minimum_chrome_version": "114",

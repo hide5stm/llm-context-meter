@@ -116,6 +116,7 @@ function jsonResponse(data, status = 200) {
 }
 
 let conversationFetches = 0;
+let organizationFetches = 0;
 
 async function fetchMock(url) {
   const target = String(url);
@@ -124,6 +125,7 @@ async function fetchMock(url) {
     return jsonResponse(conversation);
   }
   if (target.includes('/api/organizations')) {
+    organizationFetches += 1;
     return jsonResponse([{ uuid: 'org-1', name: 'Test Org' }]);
   }
   return jsonResponse({}, 404);
@@ -145,8 +147,10 @@ assert.ok(shadow, 'meter should use a shadow root');
 
 assert.equal(shadow.querySelector('.v-provider').textContent, 'Claude');
 assert.equal(shadow.querySelector('.v-model').textContent, 'Claude Sonnet 5.5');
-assert.equal(shadow.querySelector('.v-model-id').textContent, 'claude-sonnet-5-5');
-assert.match(shadow.querySelector('.v-source').textContent, /API/);
+assert.equal(shadow.querySelector('.v-model-id').textContent, '—');
+assert.match(shadow.querySelector('.v-source').textContent, /DOM/);
+assert.equal(conversationFetches, 0, 'opening Claude must not call the API');
+assert.equal(organizationFetches, 0, 'opening Claude must not fetch organizations');
 
 const softTokens = shadow.querySelector('.v-soft-tokens').textContent;
 assert.match(softTokens, /950,000/, `Sonnet 5 should use 1M × 95%, got "${softTokens}"`);
@@ -174,7 +178,33 @@ pointer('pointerdown', ring);
 pointer('pointerup', host);
 assert.equal(panel.hidden, false, 'clicking the ring opens the panel');
 
-assert.ok(conversationFetches >= 1, 'Claude conversation API should be fetched');
+// A completed Claude answer triggers one conversation fetch.
+const main = dom.window.document.querySelector('main');
+const stop = dom.window.document.createElement('button');
+stop.setAttribute('data-testid', 'stop-button');
+stop.textContent = 'Stop';
+main.append(stop);
+await new Promise((resolve) => setTimeout(resolve, 350));
+assert.equal(conversationFetches, 0, 'streaming must not call the API');
+
+const secondRow = dom.window.document.createElement('div');
+secondRow.setAttribute('data-testid', 'transcript-row');
+const secondAnswer = dom.window.document.createElement('div');
+secondAnswer.setAttribute('data-testid', 'assistant-message');
+const secondText = dom.window.document.createElement('div');
+secondText.className = 'standard-markdown';
+secondText.textContent = 'Second Claude answer.';
+secondAnswer.append(secondText);
+secondRow.append(secondAnswer);
+main.append(secondRow);
+stop.remove();
+
+await new Promise((resolve) => setTimeout(resolve, 350));
+assert.equal(conversationFetches, 0, 'API should wait for the answer to settle');
+await new Promise((resolve) => setTimeout(resolve, 1600));
+assert.equal(conversationFetches, 1, 'a completed answer should fetch the API once');
+assert.equal(organizationFetches, 1, 'the organization should be fetched once');
+assert.equal(shadow.querySelector('.v-model-id').textContent, 'claude-sonnet-5-5');
 assert.equal(store.activeProvider, 'claude', 'active provider should be persisted');
 
 console.log('Claude smoke test passed.');

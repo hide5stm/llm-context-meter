@@ -51,6 +51,8 @@ export interface ProviderAdapter {
   getConversationId(): string | null;
   getDomMessages(): ConversationMessage[];
   countDomMessages(): number;
+  /** Cheap assistant-message count used for new-response detection. */
+  countDomAssistantMessages(): number;
   getModelInfo(): ProviderModelInfo;
   resolveModel(data: ProviderConversationData | null, dom: ProviderModelInfo): ProviderModelInfo;
   isStreaming(): boolean;
