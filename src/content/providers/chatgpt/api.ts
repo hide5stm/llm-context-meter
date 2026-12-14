@@ -1,5 +1,6 @@
 import { looksLikeReasoningModel, type Plan } from '../../../shared/limits';
 import type { ConversationMessage, Role } from '../../../shared/types';
+import { recordApiCallForUrl } from '../../api-call-stats';
 import type { ProviderConversationData } from '../types';
 import {
   detectCompaction,
@@ -203,6 +204,7 @@ export function getDomMessages(): ConversationMessage[] {
 const REQUEST_TIMEOUT_MS = 6000;
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  recordApiCallForUrl(url);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {

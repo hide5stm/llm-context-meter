@@ -1,3 +1,4 @@
+import { recordApiCallForUrl } from '../../api-call-stats';
 import {
   type ClaudeConversationPayload,
   type ParsedClaudeConversation,
@@ -18,6 +19,7 @@ const ORG_TTL_MS = 10 * 60_000;
 let orgCache: { id: string; at: number } | null = null;
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  recordApiCallForUrl(url);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {

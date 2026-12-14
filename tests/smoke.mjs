@@ -156,6 +156,7 @@ assert.match(source, /DOM/, `initial source should be the DOM estimate, got "${s
 assert.equal(conversationFetches, 0, 'opening a conversation must not call the API');
 assert.equal(accountFetches, 0, 'opening a conversation must not detect the plan');
 assert.equal(catalogFetches, 0, 'opening a conversation must not probe the catalog');
+assert.equal(shadow.querySelector('.v-api-page').textContent, '0回');
 
 const softTokens = shadow.querySelector('.v-soft-tokens').textContent;
 assert.match(
@@ -232,6 +233,16 @@ assert.equal(catalogFetches, 1, 'the catalog should only be fetched on demand');
 const hardTokens = shadow.querySelector('.v-hard-tokens').textContent;
 assert.match(hardTokens, /872,000/, `catalog hard limit should be applied, got "${hardTokens}"`);
 assert.equal(shadow.querySelector('.v-hard-source').textContent, 'カタログ');
+
+assert.equal(shadow.querySelector('.v-api-page').textContent, '4回');
+assert.equal(shadow.querySelector('.v-api-total').textContent, '4回 / 4回');
+assert.match(
+  shadow.querySelector('.v-api-page-kinds').textContent,
+  /会話 1.*セッション 1.*プラン 1.*カタログ 1/,
+);
+
+await new Promise((resolve) => setTimeout(resolve, 900));
+assert.equal(store.apiCallStats?.total, 4, 'API call counts should persist locally');
 
 // A conversation larger than the limit should surface the overage state.
 await dom.window.chrome.storage.local.set({

@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.2] - 2026-12-14
+
+### Added
+
+- Local API call counter in the detail panel's "デバッグ / 上限情報".
+  - Shows calls for the current page, today, and the cumulative total.
+  - Breaks counts down by kind: conversation, session, plan, catalog, organization, other.
+  - Counts only actual fetch attempts and persists aggregate counts in `chrome.storage.local`; URLs, request bodies, and conversation data are never stored.
+  - Keeps a 14-day daily history for the "today" count.
+- Unit tests for API classification and counter normalization.
+
 ## [0.4.1] - 2026-12-14
 
 ### Fixed

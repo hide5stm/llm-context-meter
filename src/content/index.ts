@@ -17,6 +17,7 @@ import {
 } from '../shared/settings';
 import type { MeterState, ProbeInfo } from '../shared/types';
 import { addScrollDistance, canUseApi, isRateLimitMessage } from './api-budget';
+import { getApiCallSnapshot, initApiCallStats, subscribeApiCalls } from './api-call-stats';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
 import { Meter } from './meter';
 import { getAdapter } from './providers';
@@ -565,6 +566,8 @@ async function main(): Promise<void> {
     if (sample.conversationKey) sampledConversations.add(sample.conversationKey);
   }
 
+  await initApiCallStats();
+
   document.getElementById('lcm-context-meter')?.remove();
 
   meter = new Meter({
@@ -579,6 +582,8 @@ async function main(): Promise<void> {
 
   meter.setVisible(settings.enabled && provider.isChatSurface());
   meter.setLoading();
+  meter.setApiStats(getApiCallSnapshot());
+  subscribeApiCalls(() => meter.setApiStats(getApiCallSnapshot()));
 
   void chrome.storage.local.set({ [ACTIVE_PROVIDER_KEY]: provider.id }).catch(() => {
     // The popup hint is optional.

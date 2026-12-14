@@ -29,6 +29,13 @@ import {
 } from '../src/importer/parsers/claude-export';
 import { readExportBuffer } from '../src/importer/parsers/zip';
 import {
+  addApiCall,
+  classifyApiPath,
+  emptyApiCallStats,
+  normalizeApiCallStats,
+  todayApiCalls,
+} from '../src/shared/api-stats';
+import {
   formatModelLabel,
   looksLikeReasoningModel,
   resolveLimit,
@@ -42,6 +49,39 @@ import type { ConversationMessage } from '../src/shared/types';
 
 function sum(messages: ConversationMessage[]): number {
   return messages.reduce((total, message) => total + countMessage(message), 0);
+}
+
+function testApiCallStats(): void {
+  assert.equal(classifyApiPath('/api/auth/session'), 'session');
+  assert.equal(classifyApiPath('/backend-api/conversation/abc'), 'conversation');
+  assert.equal(classifyApiPath('/api/organizations/org-1/chat_conversations/abc'), 'conversation');
+  assert.equal(classifyApiPath('/api/organizations'), 'organization');
+  assert.equal(classifyApiPath('/backend-api/accounts/check/v4-2023-04-27'), 'plan');
+  assert.equal(classifyApiPath('/backend-api/models'), 'catalog');
+  assert.equal(classifyApiPath('/unknown'), 'other');
+
+  const at = new Date(2026, 11, 14, 12, 0, 0).getTime();
+  let stats = emptyApiCallStats();
+  stats = addApiCall(stats, 'conversation', at);
+  stats = addApiCall(stats, 'session', at);
+  assert.equal(stats.total, 2);
+  assert.equal(stats.byKind.conversation, 1);
+  assert.equal(stats.byKind.session, 1);
+  assert.equal(todayApiCalls(stats, at), 2);
+  assert.equal(stats.firstAt, at);
+
+  const normalized = normalizeApiCallStats({
+    total: 3,
+    byKind: { conversation: 2, session: -1 },
+    days: { '2026-12-14': 3, invalid: 9 },
+    firstAt: at,
+    updatedAt: at,
+  });
+  assert.equal(normalized.total, 3);
+  assert.equal(normalized.byKind.conversation, 2);
+  assert.equal(normalized.byKind.session, 0);
+  assert.equal(normalized.days['2026-12-14'], 3);
+  assert.equal(normalized.days.invalid, undefined);
 }
 
 function testApiBudget(): void {
@@ -611,6 +651,7 @@ function testSettingsMigration(): void {
   assert.equal(custom.providers.claude.hardLimitOverride, 900000);
 }
 
+testApiCallStats();
 testApiBudget();
 testParse();
 testExtractContent();
