@@ -11,7 +11,13 @@ import type {
   ResolveLimitsArgs,
 } from '../types';
 import { fetchConversation, getConversationId, isChatSurface } from './api';
-import { countDomMessages, getDomMessages, getModelInfo, isStreaming } from './dom';
+import {
+  countDomAssistantMessages,
+  countDomMessages,
+  getDomMessages,
+  getModelInfo,
+  isStreaming,
+} from './dom';
 import { CLAUDE_MAX_LENGTH_PATTERNS } from './notices';
 
 function resolveClaudeLimits({ model, settings }: ResolveLimitsArgs): ProviderLimitResult {
@@ -84,6 +90,7 @@ export const claudeAdapter: ProviderAdapter = {
   getConversationId,
   getDomMessages,
   countDomMessages,
+  countDomAssistantMessages,
   getModelInfo,
   resolveModel: (data, dom) => {
     const slug = data?.modelSlug || dom.slug;

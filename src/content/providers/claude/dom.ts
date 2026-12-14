@@ -110,6 +110,11 @@ export function countDomMessages(): number {
   return collectMessages().length;
 }
 
+/** Count assistant transcript rows without extracting their text. */
+export function countDomAssistantMessages(): number {
+  return collectMessages().filter((message) => message.role === 'assistant').length;
+}
+
 function readModelLabel(element: Element | null): string {
   if (!element) return '';
   const text = (element.textContent || (element as HTMLElement).innerText || '')

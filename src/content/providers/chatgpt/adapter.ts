@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import type { ModelInfo } from './api';
 import {
+  countDomAssistantMessages,
   countDomMessages,
   fetchAccountPlan,
   fetchConversation,
@@ -104,6 +105,7 @@ export const chatGptAdapter: ProviderAdapter = {
   getConversationId,
   getDomMessages,
   countDomMessages,
+  countDomAssistantMessages,
   getModelInfo: () => toProviderModel(getModelInfo()),
   resolveModel: (data, dom) => {
     const resolved = resolveModelContext(

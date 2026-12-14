@@ -86,6 +86,8 @@ const chromeMock = {
 };
 
 let conversationFetches = 0;
+let accountFetches = 0;
+let catalogFetches = 0;
 
 function jsonResponse(data, status = 200) {
   return {
@@ -106,11 +108,13 @@ async function fetchMock(url) {
     return jsonResponse({ accessToken: 'test-token' });
   }
   if (target.includes('/accounts/check/')) {
+    accountFetches += 1;
     return jsonResponse({
       accounts: { default: { account: { plan_type: 'plus' } } },
     });
   }
   if (target.includes('/backend-api/models')) {
+    catalogFetches += 1;
     return jsonResponse({
       models: [
         {
@@ -148,7 +152,10 @@ const label = shadow.querySelector('.ring-label').textContent;
 assert.match(label, /%/, `ring label should show a percentage, got "${label}"`);
 
 const source = shadow.querySelector('.v-source').textContent;
-assert.match(source, /API/, `source should be API, got "${source}"`);
+assert.match(source, /DOM/, `initial source should be the DOM estimate, got "${source}"`);
+assert.equal(conversationFetches, 0, 'opening a conversation must not call the API');
+assert.equal(accountFetches, 0, 'opening a conversation must not detect the plan');
+assert.equal(catalogFetches, 0, 'opening a conversation must not probe the catalog');
 
 const softTokens = shadow.querySelector('.v-soft-tokens').textContent;
 assert.match(
@@ -157,12 +164,8 @@ assert.match(
   `Plus reasoning soft limit should be applied, got "${softTokens}"`,
 );
 
-const hardTokens = shadow.querySelector('.v-hard-tokens').textContent;
-assert.match(hardTokens, /872,000/, `catalog hard limit should be applied, got "${hardTokens}"`);
-assert.equal(shadow.querySelector('.v-hard-source').textContent, 'カタログ');
-
 const model = shadow.querySelector('.v-model').textContent;
-assert.equal(model, 'GPT-6.2 Astra High');
+assert.equal(model, 'Astra 6.2 High');
 assert.equal(shadow.querySelector('.v-model-id').textContent, 'gpt-6-2-astra-high');
 
 // Clicking the ring must toggle the detail panel. Pointer capture retargets
@@ -190,6 +193,45 @@ assert.equal(panel.hidden, false, 'clicking the ring opens the panel');
 pointer('pointerdown', ring);
 pointer('pointerup', host);
 assert.equal(panel.hidden, true, 'clicking the ring again closes the panel');
+
+// Streaming alone must not call the API. A completed answer should trigger
+// exactly one fetch after the settle delay.
+const main = dom.window.document.querySelector('main');
+const stop = dom.window.document.createElement('button');
+stop.setAttribute('data-testid', 'stop-button');
+stop.textContent = 'Stop';
+main.append(stop);
+await new Promise((resolve) => setTimeout(resolve, 350));
+assert.equal(conversationFetches, 0, 'streaming must not call the API');
+
+const secondAnswer = dom.window.document.createElement('div');
+secondAnswer.setAttribute('data-message-author-role', 'assistant');
+secondAnswer.setAttribute('data-message-model-slug', 'gpt-6-2-astra-high');
+const secondText = dom.window.document.createElement('div');
+secondText.className = 'markdown';
+secondText.textContent = 'Second answer is complete.';
+secondAnswer.append(secondText);
+main.append(secondAnswer);
+stop.remove();
+
+await new Promise((resolve) => setTimeout(resolve, 350));
+assert.equal(conversationFetches, 0, 'API should wait for the answer to settle');
+await new Promise((resolve) => setTimeout(resolve, 1600));
+assert.equal(conversationFetches, 1, 'a completed answer should fetch the API once');
+
+await new Promise((resolve) => setTimeout(resolve, 250));
+assert.equal(accountFetches, 1, 'the plan should be detected once on the first fetch');
+assert.equal(store.detectedPlan, 'plus', 'detected plan should be persisted for the popup');
+
+// The catalog probe is manual-only. Clicking "再取得" is the only way it runs.
+const probeRefresh = shadow.querySelector('.probe-refresh');
+probeRefresh.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 250));
+assert.equal(catalogFetches, 1, 'the catalog should only be fetched on demand');
+
+const hardTokens = shadow.querySelector('.v-hard-tokens').textContent;
+assert.match(hardTokens, /872,000/, `catalog hard limit should be applied, got "${hardTokens}"`);
+assert.equal(shadow.querySelector('.v-hard-source').textContent, 'カタログ');
 
 // A conversation larger than the limit should surface the overage state.
 await dom.window.chrome.storage.local.set({

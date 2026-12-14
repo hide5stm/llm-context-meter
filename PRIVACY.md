@@ -26,6 +26,8 @@ LLM Context Meter（以下「本拡張」）は、ChatGPT と Claude の会話�
   - `GET /api/organizations`
   - `GET /api/organizations/{org}/chat_conversations/{id}`
 - これらは `chatgpt.com` / `chat.openai.com` / `claude.ai` に対するリクエストであり、会話データを外部サーバーへ送信するものではありません。
+- 会話 API は、ページを開いただけでは呼びません。**新しい応答の完了時・約100行スクロール時・手動の再計算時**だけ取得します。生成中は呼びません。
+- 取得結果は60秒キャッシュし、HTTP 429 を受けた場合は5分間 API 取得を停止します。
 - ChatGPT のアクセストークンは**メモリ上に最大5分**保持します。`chrome.storage` には保存しません。
 - ログイン中のプラン情報（例: Plus / Pro）を `chrome.storage.local` の `detectedPlan` に保存することがあります。
 
@@ -99,7 +101,7 @@ GitHub の Issues からお願いします: https://github.com/hide5stm/llm-cont
 
 LLM Context Meter has two modes:
 
-1. **Live meter** (API build): reads the current ChatGPT / Claude conversation through the site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`). The ChatGPT access token is kept in memory for up to 5 minutes and is never persisted.
+1. **Live meter** (API build): reads the current ChatGPT / Claude conversation through the site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`). Conversation data is requested only when a new answer finishes, after about 100 lines of scrolling, or on a manual refresh; opening a page uses a DOM-only estimate. Responses are cached for 60 seconds, and API access pauses for 5 minutes after HTTP 429. The ChatGPT access token is kept in memory for up to 5 minutes and is never persisted.
 2. **Export Analyzer** (no API): the user selects an official ChatGPT / Claude export (ZIP or `conversations.json`). The file is processed locally in the extension page and a Web Worker, and is never uploaded.
 
 The extension does **not** collect or transmit data to the developer or any third party. Settings, a detected plan flag, up to 20 hard-limit samples (with a short non-reversible conversation hash, no raw ID or conversation text), and up to 50 locally saved reports (provider, title up to 80 characters, model, token counts, limits, breakdown, message count, date; no conversation text or ID) are stored in `chrome.storage.local`. Reports and samples can be deleted from the UI. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks a copy button, and debug copies are allowlisted. This is an unofficial extension and is not affiliated with OpenAI or Anthropic. Use is subject to the respective service terms.

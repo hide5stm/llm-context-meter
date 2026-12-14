@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
+import {
+  addScrollDistance,
+  canUseApi,
+  isRateLimitMessage,
+  SCROLL_TRIGGER_PX,
+} from '../src/content/api-budget';
 import { countMessage } from '../src/content/counter';
 import {
   detectCompaction,
@@ -36,6 +42,32 @@ import type { ConversationMessage } from '../src/shared/types';
 
 function sum(messages: ConversationMessage[]): number {
   return messages.reduce((total, message) => total + countMessage(message), 0);
+}
+
+function testApiBudget(): void {
+  const almost = addScrollDistance(0, SCROLL_TRIGGER_PX - 1);
+  assert.equal(almost.trigger, false);
+  assert.equal(almost.accumulatedPx, SCROLL_TRIGGER_PX - 1);
+
+  const triggered = addScrollDistance(almost.accumulatedPx, 1);
+  assert.equal(triggered.trigger, true);
+  assert.equal(triggered.accumulatedPx, 0, 'threshold should reset after triggering');
+
+  assert.equal(
+    addScrollDistance(0, -SCROLL_TRIGGER_PX).trigger,
+    true,
+    'scroll direction is irrelevant',
+  );
+  assert.equal(addScrollDistance(100, 0).trigger, false);
+
+  assert.equal(canUseApi(1_000, 0, 30_000), true);
+  assert.equal(canUseApi(1_000, 1_000, 30_000), false);
+  assert.equal(canUseApi(31_000, 1_000, 30_000), true);
+  assert.equal(canUseApi(31_000, 1_000, 30_000, 32_000), false);
+
+  assert.equal(isRateLimitMessage('会話APIエラー (429)'), true);
+  assert.equal(isRateLimitMessage('rate limit exceeded'), true);
+  assert.equal(isRateLimitMessage('会話が見つかりません'), false);
 }
 
 function testParse(): void {
@@ -579,6 +611,7 @@ function testSettingsMigration(): void {
   assert.equal(custom.providers.claude.hardLimitOverride, 900000);
 }
 
+testApiBudget();
 testParse();
 testExtractContent();
 testModelDetection();
