@@ -205,6 +205,7 @@ await new Promise((resolve) => setTimeout(resolve, 1600));
 assert.equal(conversationFetches, 1, 'a completed answer should fetch the API once');
 assert.equal(organizationFetches, 1, 'the organization should be fetched once');
 assert.equal(shadow.querySelector('.v-model-id').textContent, 'claude-sonnet-5-5');
+assert.equal(shadow.querySelector('.v-api-page').textContent, '2回');
 assert.equal(store.activeProvider, 'claude', 'active provider should be persisted');
 
 console.log('Claude smoke test passed.');

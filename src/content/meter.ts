@@ -1,6 +1,8 @@
+import { API_CALL_KINDS, type ApiCallKind } from '../shared/api-stats';
 import { clamp, formatNumber } from '../shared/format';
 import type { Position, Settings } from '../shared/settings';
 import type { MeterState, ProbeField } from '../shared/types';
+import type { ApiCallSnapshot } from './api-call-stats';
 
 const HOST_ID = 'lcm-context-meter';
 const RING_SIZE = 54;
@@ -16,6 +18,14 @@ const ALLOWED_ENTRY_KEYS = new Set([
   'source',
   'window_label',
 ]);
+const API_KIND_LABELS: Record<ApiCallKind, string> = {
+  conversation: '会話',
+  session: 'セッション',
+  plan: 'プラン',
+  catalog: 'カタログ',
+  organization: '組織',
+  other: 'その他',
+};
 const SOFT_RADIUS = 22;
 const HARD_RADIUS = 15.5;
 const SOFT_CIRCUMFERENCE = 2 * Math.PI * SOFT_RADIUS;
@@ -293,6 +303,28 @@ const STYLES = `
   }
   .debug-actions button:hover { background: rgba(100, 116, 139, 0.12); }
   .debug-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .api-call-stats {
+    margin: 0 0 8px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    background: rgba(100, 116, 139, 0.1);
+  }
+  .api-call-line {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .api-call-line strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .api-call-kinds {
+    margin: 1px 0 6px;
+    font-size: 9px;
+    line-height: 1.35;
+    opacity: 0.58;
+    overflow-wrap: anywhere;
+  }
+  .api-call-kinds:last-child { margin-bottom: 0; }
   .probe-list { display: grid; gap: 2px; margin-bottom: 6px; }
   .probe-field { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; }
   .probe-field .k { opacity: 0.62; overflow-wrap: anywhere; }
@@ -377,6 +409,10 @@ export class Meter {
   private readonly probeEntry: HTMLElement;
   private readonly probeHints: HTMLElement;
   private readonly probeMeta: HTMLElement;
+  private readonly apiPageValue: HTMLElement;
+  private readonly apiTotalValue: HTMLElement;
+  private readonly apiPageKinds: HTMLElement;
+  private readonly apiTotalKinds: HTMLElement;
   private readonly copyButton: HTMLButtonElement;
   private readonly recordMainButton: HTMLButtonElement;
 
@@ -486,6 +522,18 @@ export class Meter {
               <button type="button" class="probe-copy">コピー</button>
               <button type="button" class="record-limit">上限到達を記録</button>
             </div>
+            <div class="api-call-stats">
+              <div class="api-call-line">
+                <span>API呼び出し（このページ）</span>
+                <strong class="v-api-page">0回</strong>
+              </div>
+              <p class="api-call-kinds v-api-page-kinds">このページではまだAPIを呼んでいません</p>
+              <div class="api-call-line">
+                <span>今日 / 合計</span>
+                <strong class="v-api-total">0回 / 0回</strong>
+              </div>
+              <p class="api-call-kinds v-api-total-kinds">保存済みの呼び出しはありません</p>
+            </div>
             <div class="probe-list probe-fields"></div>
             <pre class="probe-entry"></pre>
             <div class="probe-list probe-hints"></div>
@@ -538,6 +586,10 @@ export class Meter {
     this.probeEntry = meter.querySelector('.probe-entry') as HTMLElement;
     this.probeHints = meter.querySelector('.probe-hints') as HTMLElement;
     this.probeMeta = meter.querySelector('.probe-meta') as HTMLElement;
+    this.apiPageValue = meter.querySelector('.v-api-page') as HTMLElement;
+    this.apiTotalValue = meter.querySelector('.v-api-total') as HTMLElement;
+    this.apiPageKinds = meter.querySelector('.v-api-page-kinds') as HTMLElement;
+    this.apiTotalKinds = meter.querySelector('.v-api-total-kinds') as HTMLElement;
     this.copyButton = meter.querySelector('.probe-copy') as HTMLButtonElement;
     this.recordMainButton = meter.querySelector('.record-limit-main') as HTMLButtonElement;
 
@@ -607,6 +659,28 @@ export class Meter {
   setState(state: MeterState): void {
     this.state = state;
     this.render();
+  }
+
+  setApiStats(snapshot: ApiCallSnapshot): void {
+    this.apiPageValue.textContent = `${formatNumber(snapshot.pageTotal)}回`;
+    this.apiTotalValue.textContent = `${formatNumber(snapshot.today)}回 / ${formatNumber(
+      snapshot.total,
+    )}回`;
+
+    const formatKinds = (counts: Record<ApiCallKind, number>): string =>
+      API_CALL_KINDS.filter((kind) => counts[kind] > 0)
+        .map((kind) => `${API_KIND_LABELS[kind]} ${formatNumber(counts[kind])}`)
+        .join(' / ');
+
+    const pageKinds = formatKinds(snapshot.pageByKind);
+    this.apiPageKinds.textContent = pageKinds
+      ? `内訳: ${pageKinds}`
+      : 'このページではまだAPIを呼んでいません';
+
+    const totalKinds = formatKinds(snapshot.byKind);
+    this.apiTotalKinds.textContent = totalKinds
+      ? `合計内訳: ${totalKinds}`
+      : '保存済みの呼び出しはありません';
   }
 
   setLoading(): void {
