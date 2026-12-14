@@ -26,9 +26,10 @@ LLM Context Meter（以下「本拡張」）は、ChatGPT と Claude の会話�
   - `GET /api/organizations`
   - `GET /api/organizations/{org}/chat_conversations/{id}`
 - これらは `chatgpt.com` / `chat.openai.com` / `claude.ai` に対するリクエストであり、会話データを外部サーバーへ送信するものではありません。
-- 会話 API は、ページを開いただけでは呼びません。**新しい応答の完了時・約100行スクロール時・手動の再計算時**だけ取得します。生成中は呼びません。
-- 取得結果は60秒キャッシュし、HTTP 429 を受けた場合は5分間 API 取得を停止します。
-- ChatGPT のアクセストークンは**メモリ上に最大5分**保持します。`chrome.storage` には保存しません。
+- 会話 API は、ページを開いただけでは呼びません。**新しい応答の完了時・約100行スクロール時・手動の再計算時**だけ取得し、**全体で3分に1回まで**に制限します。生成中は呼びません。
+- 取得結果は60秒キャッシュします。HTTP 429 を受けた場合は15分間すべての API 取得を停止し、その時刻を `chrome.storage.local` に保存して再読み込み後も維持します。
+- プランの自動検出は行いません。保存済みの検出結果（`detectedPlan`）または設定のプランを使用します。
+- ChatGPT のアクセストークンは**メモリ上に最大30分**保持します。`chrome.storage` には保存しません。
 - ログイン中のプラン情報（例: Plus / Pro）を `chrome.storage.local` の `detectedPlan` に保存することがあります。
 
 #### エクスポート解析（API なし）
@@ -62,6 +63,7 @@ LLM Context Meter（以下「本拡張」）は、ChatGPT と Claude の会話�
   - 種類は「会話 / セッション / プラン / カタログ / 組織 / その他」のみ
   - URL、リクエスト本文、会話内容、レスポンスは保存しません
   - 詳細パネルの「デバッグ / 上限情報」に表示します
+- API の最終呼び出し時刻と停止時刻（3分間隔の維持と、HTTP 429 後の15分停止を再読み込み後も適用するための時刻のみ）
 
 ### クリップボード
 
@@ -105,7 +107,7 @@ GitHub の Issues からお願いします: https://github.com/hide5stm/llm-cont
 
 LLM Context Meter has two modes:
 
-1. **Live meter** (API build): reads the current ChatGPT / Claude conversation through the site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/chat_conversations/{id}`). Conversation data is requested only when a new answer finishes, after about 100 lines of scrolling, or on a manual refresh; opening a page uses a DOM-only estimate. Responses are cached for 60 seconds, and API access pauses for 5 minutes after HTTP 429. The ChatGPT access token is kept in memory for up to 5 minutes and is never persisted.
+1. **Live meter** (API build): reads the current ChatGPT / Claude conversation through the site's own same-origin API using the existing login session (for example `/backend-api/conversation/{id}`, `/backend-api/models`, `/api/organizations`, and `/api/organizations/{org}/chat_conversations/{id}`). Conversation data is requested only when a new answer finishes, after about 100 lines of scrolling, or on a manual refresh, and live API operations are limited to once every 3 minutes; opening a page uses a DOM-only estimate. Responses are cached for 60 seconds. After HTTP 429, all API access pauses for 15 minutes, and the pause timestamp is stored locally so reloading the page does not bypass it. The ChatGPT access token is kept in memory for up to 30 minutes and is never persisted. Plan detection is no longer automatic; a cached plan or the configured plan is used.
 2. **Export Analyzer** (no API): the user selects an official ChatGPT / Claude export (ZIP or `conversations.json`). The file is processed locally in the extension page and a Web Worker, and is never uploaded.
 
-The extension does **not** collect or transmit data to the developer or any third party. Settings, a detected plan flag, up to 20 hard-limit samples (with a short non-reversible conversation hash, no raw ID or conversation text), up to 50 locally saved reports (provider, title up to 80 characters, model, token counts, limits, breakdown, message count, date; no conversation text or ID), and local API call counts (total, today, recent 14 days, and endpoint kind only; no URLs, request bodies, conversation content, or responses) are stored in `chrome.storage.local`. Reports and samples can be deleted from the UI. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks a copy button, and debug copies are allowlisted. This is an unofficial extension and is not affiliated with OpenAI or Anthropic. Use is subject to the respective service terms.
+The extension does **not** collect or transmit data to the developer or any third party. Settings, a detected plan flag, up to 20 hard-limit samples (with a short non-reversible conversation hash, no raw ID or conversation text), up to 50 locally saved reports (provider, title up to 80 characters, model, token counts, limits, breakdown, message count, date; no conversation text or ID), local API call counts (total, today, recent 14 days, and endpoint kind only; no URLs, request bodies, conversation content, or responses), and API timing metadata (last-call and 429 cooldown timestamps) are stored in `chrome.storage.local`. Reports and samples can be deleted from the UI. No analytics, ads, or tracking services are used. Clipboard access happens only when the user clicks a copy button, and debug copies are allowlisted. This is an unofficial extension and is not affiliated with OpenAI or Anthropic. Use is subject to the respective service terms.

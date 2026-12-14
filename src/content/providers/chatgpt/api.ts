@@ -25,7 +25,7 @@ const SESSION_ENDPOINT = '/api/auth/session';
 const CONVERSATION_ENDPOINT = '/backend-api/conversation';
 const ACCOUNTS_CHECK_ENDPOINT = '/backend-api/accounts/check/v4-2023-04-27';
 
-const TOKEN_TTL_MS = 5 * 60_000;
+const TOKEN_TTL_MS = 30 * 60_000;
 
 export interface ModelInfo {
   slug: string;

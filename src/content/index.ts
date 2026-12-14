@@ -16,7 +16,15 @@ import {
   watchSettings,
 } from '../shared/settings';
 import type { MeterState, ProbeInfo } from '../shared/types';
-import { addScrollDistance, canUseApi, isRateLimitMessage } from './api-budget';
+import {
+  API_COOLDOWN_KEY,
+  API_LAST_CALL_KEY,
+  API_MIN_INTERVAL_MS,
+  addScrollDistance,
+  canUseApi,
+  isRateLimitMessage,
+  RATE_LIMIT_COOLDOWN_MS,
+} from './api-budget';
 import { getApiCallSnapshot, initApiCallStats, subscribeApiCalls } from './api-call-stats';
 import { detectMaxLengthNotice, recordHardLimitSample } from './limit-monitor';
 import { Meter } from './meter';
@@ -30,16 +38,9 @@ const API_CACHE_TTL_MS = 60_000;
 const DOM_REFRESH_DEBOUNCE_MS = 250;
 /** After an answer stops streaming, wait for the payload to settle before one fetch. */
 const RESPONSE_SETTLE_MS = 1500;
-const RESPONSE_API_MIN_INTERVAL_MS = 10_000;
-const SCROLL_API_MIN_INTERVAL_MS = 30_000;
-const MANUAL_API_MIN_INTERVAL_MS = 3_000;
-/** Stop calling the API entirely after an HTTP 429. */
-const RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
 /** Do not treat messages that appear during initial page rendering as new answers. */
 const INITIAL_ACTIVITY_GRACE_MS = 8_000;
 const CONVERSATION_ACTIVITY_GRACE_MS = 4_000;
-
-type ApiReason = 'manual' | 'response' | 'scroll';
 
 const provider = getAdapter(location.hostname);
 
@@ -56,7 +57,6 @@ let lastProbeKey = '';
 let lastState: MeterState | null = null;
 
 let lastApiAt = 0;
-let lastApiConversationId: string | null = null;
 let apiBlockedUntil = 0;
 let lastApiError = '';
 let planDetectionAttempted = false;
@@ -126,13 +126,56 @@ function scheduleResponseApiCheck(): void {
   responseTimer = window.setTimeout(() => {
     responseTimer = null;
     if (requireProvider().isStreaming()) return;
-    void refreshFromApi('response', true);
+    void refreshFromApi(true);
   }, RESPONSE_SETTLE_MS);
 }
 
 function requestManualRefresh(): void {
   renderSoon();
-  void refreshFromApi('manual', true);
+  void refreshFromApi(true);
+}
+
+async function syncApiBudgetFromStorage(): Promise<void> {
+  try {
+    const stored = await chrome.storage.local.get([API_LAST_CALL_KEY, API_COOLDOWN_KEY]);
+    const last = stored[API_LAST_CALL_KEY];
+    if (
+      typeof last === 'number' &&
+      Number.isFinite(last) &&
+      last > lastApiAt &&
+      last <= Date.now() + 60_000
+    ) {
+      lastApiAt = last;
+    }
+    const until = stored[API_COOLDOWN_KEY];
+    if (typeof until === 'number' && Number.isFinite(until) && until > apiBlockedUntil) {
+      apiBlockedUntil = until;
+    }
+  } catch {
+    // Use the in-memory budget if storage is unavailable.
+  }
+}
+
+function markApiCall(at = Date.now()): void {
+  lastApiAt = at;
+  void chrome.storage.local.set({ [API_LAST_CALL_KEY]: at }).catch(() => {
+    // Keep the in-memory timestamp even if persistence fails.
+  });
+}
+
+function blockForRateLimit(): void {
+  apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+  void chrome.storage.local.set({ [API_COOLDOWN_KEY]: apiBlockedUntil }).catch(() => {
+    // Keep the in-memory block even if persistence fails.
+  });
+}
+
+function clearRateLimitCooldown(): void {
+  if (apiBlockedUntil === 0) return;
+  apiBlockedUntil = 0;
+  void chrome.storage.local.remove(API_COOLDOWN_KEY).catch(() => {
+    // The in-memory state is already cleared.
+  });
 }
 
 function requestProbeRefresh(): void {
@@ -294,7 +337,7 @@ function renderFromCache(): void {
   updateState(cached, lastApiError, probe);
 }
 
-async function refreshFromApi(reason: ApiReason, force: boolean): Promise<void> {
+async function refreshFromApi(force: boolean): Promise<void> {
   const adapter = requireProvider();
   if (!settings.enabled || !adapter.isChatSurface()) {
     meter.setVisible(false);
@@ -307,25 +350,13 @@ async function refreshFromApi(reason: ApiReason, force: boolean): Promise<void> 
     return;
   }
 
-  if (lastApiConversationId !== conversationId) {
-    lastApiConversationId = conversationId;
-    lastApiAt = 0;
-    lastApiError = '';
-  }
-
-  const minInterval =
-    reason === 'manual'
-      ? MANUAL_API_MIN_INTERVAL_MS
-      : reason === 'response'
-        ? RESPONSE_API_MIN_INTERVAL_MS
-        : SCROLL_API_MIN_INTERVAL_MS;
-
-  if (!canUseApi(Date.now(), lastApiAt, minInterval, apiBlockedUntil)) {
+  await syncApiBudgetFromStorage();
+  if (!canUseApi(Date.now(), lastApiAt, API_MIN_INTERVAL_MS, apiBlockedUntil)) {
     renderSoon();
     return;
   }
 
-  lastApiAt = Date.now();
+  markApiCall();
   const seq = ++refreshSeq;
   let apiData: ProviderConversationData | null = null;
   let error = '';
@@ -333,11 +364,11 @@ async function refreshFromApi(reason: ApiReason, force: boolean): Promise<void> 
   try {
     apiData = await getConversationData(conversationId, force);
     lastApiError = '';
-    apiBlockedUntil = 0;
+    clearRateLimitCooldown();
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
     if (isRateLimitMessage(error)) {
-      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      blockForRateLimit();
       error += `（${Math.ceil(RATE_LIMIT_COOLDOWN_MS / 60_000)}分間はAPI取得を停止します）`;
     }
     lastApiError = error;
@@ -351,18 +382,22 @@ async function refreshFromApi(reason: ApiReason, force: boolean): Promise<void> 
   const probe = lastProbe && lastProbeKey === key ? lastProbe : null;
   updateState(apiData, error, probe);
 
-  // Detect the plan only while it has never been cached, and only after a
-  // successful conversation fetch. The result is persisted for later pages.
-  if (!error && settings.providers.chatgpt.autoPlan && detectedPlan === null) {
-    void detectPlan();
-  }
+  // Plan detection is deliberately not automatic: it is another endpoint and
+  // consumed part of the same rate-limit budget. It remains available when the
+  // user toggles "プランを自動検出" back on.
 }
 
 async function refreshProbe(): Promise<void> {
   const adapter = requireProvider();
-  if (Date.now() < apiBlockedUntil) {
-    renderSoon();
-    return;
+  // Claude's probe is local (model table); only ChatGPT's catalog request
+  // consumes the network budget.
+  const usesApi = adapter.id === 'chatgpt';
+  if (usesApi) {
+    await syncApiBudgetFromStorage();
+    if (!canUseApi(Date.now(), lastApiAt, API_MIN_INTERVAL_MS, apiBlockedUntil)) {
+      renderSoon();
+      return;
+    }
   }
 
   const conversationId = adapter.getConversationId();
@@ -370,12 +405,15 @@ async function refreshProbe(): Promise<void> {
   const model = adapter.resolveModel(apiData, adapter.getModelInfo());
   const key = `${model.slug}|${model.hints}`;
   const previousProbe = lastProbe && lastProbeKey === key ? lastProbe : null;
+  if (usesApi) markApiCall();
 
   try {
     const probe = await adapter.fetchProbe(model, apiData, true);
     if (adapter.getConversationId() !== conversationId) return;
     if (probe?.error && isRateLimitMessage(probe.error)) {
-      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      blockForRateLimit();
+    } else if (usesApi) {
+      clearRateLimitCooldown();
     }
     lastProbe = probe;
     lastProbeKey = key;
@@ -383,7 +421,7 @@ async function refreshProbe(): Promise<void> {
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
     if (isRateLimitMessage(message)) {
-      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      blockForRateLimit();
     }
     lastApiError = message;
     updateState(apiData, message, previousProbe);
@@ -393,8 +431,11 @@ async function refreshProbe(): Promise<void> {
 async function detectPlan(): Promise<void> {
   const adapter = requireProvider();
   if (!adapter.detectPlan || !settings.providers.chatgpt.autoPlan) return;
-  if (Date.now() < apiBlockedUntil || planDetectionAttempted) return;
+  if (planDetectionAttempted) return;
+  await syncApiBudgetFromStorage();
+  if (!canUseApi(Date.now(), lastApiAt, API_MIN_INTERVAL_MS, apiBlockedUntil)) return;
   planDetectionAttempted = true;
+  markApiCall();
 
   try {
     const plan = await adapter.detectPlan();
@@ -413,7 +454,7 @@ async function detectPlan(): Promise<void> {
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
     if (isRateLimitMessage(message)) {
-      apiBlockedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      blockForRateLimit();
     }
     // Best effort: the configured fallback plan is used when detection fails.
   }
@@ -447,8 +488,6 @@ function installUrlWatcher(): void {
     lastHref = location.href;
     apiCache.clear();
     refreshSeq += 1;
-    lastApiAt = 0;
-    lastApiConversationId = null;
     lastApiError = '';
     lastProbe = null;
     lastProbeKey = '';
@@ -531,7 +570,7 @@ function handleScroll(event: Event): void {
   if (!budget.trigger) return;
 
   // About 100 lines of scrolling counts as meaningful activity; fetch once.
-  void refreshFromApi('scroll', false);
+  void refreshFromApi(false);
 }
 
 function installScrollWatcher(): void {
@@ -559,6 +598,36 @@ async function main(): Promise<void> {
   } catch {
     detectedPlan = null;
     savedDetectedPlan = null;
+  }
+
+  try {
+    const storedCooldown = await chrome.storage.local.get(API_COOLDOWN_KEY);
+    const value = storedCooldown[API_COOLDOWN_KEY];
+    const until = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+    if (until > Date.now()) {
+      apiBlockedUntil = until;
+    } else if (until > 0) {
+      void chrome.storage.local.remove(API_COOLDOWN_KEY).catch(() => {
+        // Expired timestamp cleanup is best effort.
+      });
+    }
+  } catch {
+    apiBlockedUntil = 0;
+  }
+
+  try {
+    const storedLastCall = await chrome.storage.local.get(API_LAST_CALL_KEY);
+    const value = storedLastCall[API_LAST_CALL_KEY];
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value > 0 &&
+      value <= Date.now() + 60_000
+    ) {
+      lastApiAt = value;
+    }
+  } catch {
+    lastApiAt = 0;
   }
 
   const samples = await loadHardLimitSamples().catch(() => []);

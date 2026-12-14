@@ -13,6 +13,13 @@ export const SCROLL_LINE_PX = 24;
 export const SCROLL_TRIGGER_LINES = 100;
 export const SCROLL_TRIGGER_PX = SCROLL_LINE_PX * SCROLL_TRIGGER_LINES;
 
+/** All live API operations share one 3-minute budget. */
+export const API_MIN_INTERVAL_MS = 3 * 60_000;
+/** After HTTP 429, stop calling every endpoint for 15 minutes. */
+export const RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;
+export const API_COOLDOWN_KEY = 'apiCooldownUntil';
+export const API_LAST_CALL_KEY = 'apiLastCallAt';
+
 export interface ScrollBudgetResult {
   accumulatedPx: number;
   trigger: boolean;
