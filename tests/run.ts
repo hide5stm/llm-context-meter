@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
 import {
+  API_MIN_INTERVAL_MS,
   addScrollDistance,
   canUseApi,
   isRateLimitMessage,
+  RATE_LIMIT_COOLDOWN_MS,
   SCROLL_TRIGGER_PX,
 } from '../src/content/api-budget';
 import { countMessage } from '../src/content/counter';
@@ -104,6 +106,10 @@ function testApiBudget(): void {
   assert.equal(canUseApi(1_000, 1_000, 30_000), false);
   assert.equal(canUseApi(31_000, 1_000, 30_000), true);
   assert.equal(canUseApi(31_000, 1_000, 30_000, 32_000), false);
+  assert.equal(API_MIN_INTERVAL_MS, 180_000);
+  assert.equal(RATE_LIMIT_COOLDOWN_MS, 900_000);
+  assert.equal(canUseApi(100_000, 10_000, API_MIN_INTERVAL_MS), false);
+  assert.equal(canUseApi(190_000, 10_000, API_MIN_INTERVAL_MS), true);
 
   assert.equal(isRateLimitMessage('会話APIエラー (429)'), true);
   assert.equal(isRateLimitMessage('rate limit exceeded'), true);

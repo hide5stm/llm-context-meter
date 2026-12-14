@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.3] - 2026-12-14
+
+### Changed
+
+- Strict API budget: all live API operations now share a **3-minute minimum interval**, including manual refresh, completed answers, scrolling, catalog probes, and plan detection.
+- Removed automatic plan detection after conversation fetches. The cached plan or the configured plan is used; detection only runs when the user toggles auto-plan back on.
+- Increased the ChatGPT access-token memory cache from 5 to 30 minutes to reduce session endpoint calls.
+- HTTP 429 now pauses all API access for **15 minutes** (was 5), and the pause timestamp is persisted in `chrome.storage.local` so reloading a page does not bypass it.
+- The API budget is no longer reset when switching conversations. The last-call timestamp is stored locally and shared across tabs/reloads, so the 3-minute interval is global for the browser profile.
+- The 429 cooldown is also shared across tabs/reloads.
+
 ## [0.4.2] - 2026-12-14
 
 ### Added

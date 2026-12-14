@@ -221,28 +221,34 @@ await new Promise((resolve) => setTimeout(resolve, 1600));
 assert.equal(conversationFetches, 1, 'a completed answer should fetch the API once');
 
 await new Promise((resolve) => setTimeout(resolve, 250));
-assert.equal(accountFetches, 1, 'the plan should be detected once on the first fetch');
-assert.equal(store.detectedPlan, 'plus', 'detected plan should be persisted for the popup');
+assert.equal(accountFetches, 0, 'plan detection must not run automatically');
 
-// The catalog probe is manual-only. Clicking "再取得" is the only way it runs.
+// The catalog probe is manual-only and shares the 3-minute budget.
 const probeRefresh = shadow.querySelector('.probe-refresh');
 probeRefresh.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
 await new Promise((resolve) => setTimeout(resolve, 250));
-assert.equal(catalogFetches, 1, 'the catalog should only be fetched on demand');
+assert.equal(catalogFetches, 0, 'probe should be blocked inside the 3-minute window');
+
+// Advance only the page clock so the next budget window is available.
+const realNow = dom.window.Date.now.bind(dom.window.Date);
+dom.window.Date.now = () => realNow() + 3 * 60_000 + 1_000;
+probeRefresh.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 250));
+assert.equal(catalogFetches, 1, 'the catalog should be fetched once on demand');
 
 const hardTokens = shadow.querySelector('.v-hard-tokens').textContent;
 assert.match(hardTokens, /872,000/, `catalog hard limit should be applied, got "${hardTokens}"`);
 assert.equal(shadow.querySelector('.v-hard-source').textContent, 'カタログ');
 
-assert.equal(shadow.querySelector('.v-api-page').textContent, '4回');
-assert.equal(shadow.querySelector('.v-api-total').textContent, '4回 / 4回');
+assert.equal(shadow.querySelector('.v-api-page').textContent, '3回');
+assert.equal(shadow.querySelector('.v-api-total').textContent, '3回 / 3回');
 assert.match(
   shadow.querySelector('.v-api-page-kinds').textContent,
-  /会話 1.*セッション 1.*プラン 1.*カタログ 1/,
+  /会話 1.*セッション 1.*カタログ 1/,
 );
 
 await new Promise((resolve) => setTimeout(resolve, 900));
-assert.equal(store.apiCallStats?.total, 4, 'API call counts should persist locally');
+assert.equal(store.apiCallStats?.total, 3, 'API call counts should persist locally');
 
 // A conversation larger than the limit should surface the overage state.
 await dom.window.chrome.storage.local.set({
@@ -271,7 +277,6 @@ assert.match(
 );
 
 assert.ok(conversationFetches >= 1, 'conversation API should be fetched');
-assert.equal(store.detectedPlan, 'plus', 'detected plan should be persisted for the popup');
 
 console.log('Smoke test passed.');
 // The extension keeps a 1s interval + MutationObserver alive; nothing else is
